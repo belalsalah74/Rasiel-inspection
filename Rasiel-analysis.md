@@ -988,3 +988,52 @@ This establishes that the base is **not a PID** and is **not a hardcoded constan
 - Trace the consumer of the validated integer at `pointer + 0x28` to identify its game-level meaning.
 - Locate the writers to the 24-entry candidate list and identify its actual IL2CPP object type.
 - Continue distinguishing **same-process memory reads** from any independently established cross-process access; no different target PID has been shown for these helpers.
+
+
+## 91. Consolidated correction and remaining native hunt questions
+
+The companion correction note created during this chat is reconciled here with sections 88–90 already in this report:
+
+- **Confirmed:** the PID passed to these `process_vm_readv` wrappers is obtained from `getpid()`; the reads target the current Pokémon GO process, not a separately identified process.
+- **Confirmed:** the coordinate chain reads a pointer at candidate + `0x118`, then two doubles at nested pointer + `0x38`.
+- **Confirmed:** the integer helper reads the field at resolved pointer + `0x28`, with a 1–2000 filter. The exact game-level meaning remains unknown.
+- **Clarification to §89:** the four-byte read succeeds when the syscall returns exactly 4; the equality branch reaches the normal epilogue and preserves the filtered value. The earlier description of an inverted success branch is superseded.
+- **Confirmed:** the address base is populated from a parsed runtime tag/value table; tag `2` selects the base slot. The table's producer and tag semantics remain unresolved.
+- **Unresolved:** producer/writers of the 24-entry list, exact IL2CPP object type, and downstream interaction.
+
+The separate chat artifact `Rasiel-native-correction-sections-88-91.md` is reconciled: its §§88–90 evidence is already present, and this section records the §89 control-flow correction without duplicating headings.
+
+## 92. Java caller defines the three outcomes of `nativeOpenFind()`
+
+The Java caller `MenuHost.l(int, int)` (around source line 8602) invokes `nativeOpenFind()` and branches on its integer result:
+
+- **Other than 1 or 2:** reports that the target is not on the map at the current location, stops the hunt, and asks the user to catch manually.
+- **1:** enters/retains the catch stage for the requested dex and pauses ordinary catches for 120 minutes while hunt scanning continues.
+- **2:** calls `nativeFindEncId()`, matches the encounter ID against the Java encounter-coordinate list when possible, chooses target coordinates (falling back to stored coordinates), updates timing/state, and teleports to the target coordinates when available before catching.
+
+This establishes Java's interpretation of the return values: 1 is the direct catch-stage path; 2 is the navigate/teleport-first path; other values mean the target is unavailable at the current map location. It does not by itself identify the native candidate class.
+
+## 93. `nativeOpenFind()` tests membership in the 24-slot native pointer list
+
+The registered native routine at `0x26794` performs a membership check over 24 pointer-sized slots beginning at `0xbc580`:
+
+1. Loads the current candidate pointer from global `0x17f3e8` and follows a separate path if it is null.
+2. Unless the low bit of state byte `0xbc64c` is set, compares the candidate against the 24 slots using NEON vector equality.
+3. On a match, updates state at `0xbc648`, stores the pointer at `0xbc650`, calls helper `0x2aaf4` to obtain the numeric field, logs it, and returns `1`.
+4. On no match, follows a diagnostic/fallback path; this function does not insert the candidate into the list.
+
+The list is a set-like membership structure of address values, not a copied array of Pokémon records. The Java caller's result handling makes a match consistent with the direct catch-stage path. This interpretation is strong but the list producer and exact IL2CPP class remain unverified.
+
+## 94. `nativeHuntReset()` clears the candidate list and associated state
+
+The native routine at `0x225f8` checks a runtime pointer at `0xbc538`.
+
+- When non-null, it zeroes the 24 slots at `0xbc580` (six 128-bit stores), resets adjacent state fields including `0xbc640`, `0xbc644`, `0xbc648`, `0xbc64c`, and `0xbc650`, clears the count at `0xb811c` and exclusion count at `0xb90f44`, and resets related hunt/map state.
+- On the null-pointer path, it walks the slots in reverse, validates nonzero entries using self-process `process_vm_readv(getpid(), ...)` and helper `0x2a960`, emits diagnostics for accepted entries, and then clears the list/state.
+
+### Best-supported hunt-list model after §§88–94
+
+- `nativeOpenFind()` checks whether a current candidate address is present in a 24-slot native list.
+- A membership match returns 1, interpreted by Java as catch-stage-now; return 2 is the Java navigate-first path.
+- `nativeHuntReset()` clears the list and associated state.
+- The list producer and the precise IL2CPP object represented by its entries are still unresolved. Do not label the entries definitively as Pokémon objects until that producer or class metadata is recovered.
