@@ -7,7 +7,6 @@ on:
     paths:
       - 'RasielLSPatch/**'
       - 'RasielLSPatch-source.zip'
-      - '.github/workflows/android-build.yml'
 
 permissions:
   contents: read
