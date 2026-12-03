@@ -44,7 +44,9 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          sha256sum -c PAYLOAD_SHA256.txt --ignore-missing
+          while read -r hash file; do
+            echo "$hash  app/src/main/assets/$file" | sha256sum -c -
+          done < PAYLOAD_SHA256.txt
           test -s app/src/main/assets/menu.dex
           test -s app/src/main/assets/libholomod.so
       - name: Set up Java
