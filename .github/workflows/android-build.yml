@@ -1,0 +1,92 @@
+name: Android module build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, ci/android-build]
+    paths:
+      - 'RasielLSPatch/**'
+      - 'RasielLSPatch-source.zip'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-module:
+    name: Build Rasiel bootstrap APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare source project
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d RasielLSPatch ]]; then
+            echo 'PROJECT_DIR=RasielLSPatch' >> "$GITHUB_ENV"
+          elif [[ -f RasielLSPatch-source.zip ]]; then
+            mkdir -p .build-source
+            unzip -q RasielLSPatch-source.zip -d .build-source
+            test -d .build-source/RasielLSPatch
+            echo 'PROJECT_DIR=.build-source/RasielLSPatch' >> "$GITHUB_ENV"
+          else
+            echo '::error::Add RasielLSPatch/ or RasielLSPatch-source.zip to the repository.'
+            exit 1
+          fi
+      - name: Verify native payload integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          sha256sum -c PAYLOAD_SHA256.txt --ignore-missing
+          test -s app/src/main/assets/menu.dex
+          test -s app/src/main/assets/libholomod.so
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug companion APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify APK output
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rasiel-Bootstrap-debug
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build summary
+        run: |
+          {
+            echo '## Rasiel bootstrap build'
+            echo '- Artifact: app-debug.apk'
+            echo '- SHA-256: ${{ steps.apk.outputs.sha256 }}'
+            echo '- Companion module only; not a modified game APK.'
+          } >> "$GITHUB_STEP_SUMMARY"
