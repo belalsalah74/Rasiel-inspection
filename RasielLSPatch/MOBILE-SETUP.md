@@ -33,12 +33,12 @@ Official guide: https://shizuku.rikka.app/guide/setup/
 
 ## 2. Install the Rasiel bootstrap APK
 
-Download the successful GitHub Actions artifact named **Rasiel-Bootstrap-debug** from:
-https://github.com/belalsalah74/Rasiel-inspection/actions
+Download the **privacy-patched** `Rasiel-Bootstrap-debug` artifact from this run:
+https://github.com/belalsalah74/Rasiel-inspection/actions/runs/47295777521
 
-Extract the artifact if GitHub gives you a ZIP, then install the APK named `app-debug.apk`. This is the companion module APK, not a patched Pokémon GO APK.
+Extract the artifact if GitHub gives you a ZIP, then install `app-debug.apk`. This is the companion module APK, not a patched Pokémon GO APK. If Android rejects it as an update because the debug signing key differs, uninstall only the old Rasiel Bootstrap companion app, then install this one.
 
-Keep this companion app installed: the bootstrap reads `menu.dex` and `libholomod.so` from its packaged assets at runtime.
+Keep this companion app installed: the bootstrap reads `menu.dex` and `libholomod.so` from its packaged assets at runtime. After installing this updated companion, re-run the LSPatch patch operation on Pokémon GO so the integrated module package contains the new payload.
 
 ## 3. Install the original split package first
 
