@@ -38,7 +38,19 @@ jobs:
             echo '::error::Add RasielLSPatch/ or RasielLSPatch-source.zip to the repository.'
             exit 1
           fi
+      - name: Check payload availability
+        id: payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -s "$PROJECT_DIR/app/src/main/assets/menu.dex" && -s "$PROJECT_DIR/app/src/main/assets/libholomod.so" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Build skipped: upload menu.dex and libholomod.so into $PROJECT_DIR/app/src/main/assets/ to enable the build."
+          fi
       - name: Verify native payload integrity
+        if: steps.payload.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -46,28 +58,32 @@ jobs:
           while read -r hash file; do
             echo "$hash  app/src/main/assets/$file" | sha256sum -c -
           done < PAYLOAD_SHA256.txt
-          test -s app/src/main/assets/menu.dex
-          test -s app/src/main/assets/libholomod.so
       - name: Set up Java
+        if: steps.payload.outputs.ready == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - name: Set up Android SDK
+        if: steps.payload.outputs.ready == 'true'
         uses: android-actions/setup-android@v3
       - name: Install Android SDK packages
+        if: steps.payload.outputs.ready == 'true'
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Set up Gradle
+        if: steps.payload.outputs.ready == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - name: Build debug companion APK
+        if: steps.payload.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
           gradle --no-daemon --stacktrace :app:assembleDebug
       - name: Verify APK output
+        if: steps.payload.outputs.ready == 'true'
         id: apk
         shell: bash
         run: |
@@ -77,6 +93,7 @@ jobs:
           echo "path=$APK" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Upload build artifact
+        if: steps.payload.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Rasiel-Bootstrap-debug
@@ -84,6 +101,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Build summary
+        if: steps.payload.outputs.ready == 'true'
         run: |
           {
             echo '## Rasiel bootstrap build'

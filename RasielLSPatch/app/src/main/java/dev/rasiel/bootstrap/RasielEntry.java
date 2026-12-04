@@ -1,0 +1,320 @@
+package dev.rasiel.bootstrap;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import dalvik.system.DexClassLoader;
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+public final class RasielEntry implements IXposedHookLoadPackage {
+    private static final String TAG = "RasielBootstrap";
+    private static final String TARGET_PACKAGE = "com.nianticlabs.pokemongo";
+    private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap";
+    private static final String GAME_ACTIVITY =
+            "com.nianticproject.holoholo.libholoholo.unity.UnityMainActivity";
+
+    private static final String DEX_SHA256 =
+            "b5026daa979ec254535cff21d183c0e9f670e968ad4db4ce1322842121d8b69e";
+    private static final String SO_SHA256 =
+            "f6dd8f42cec06168316399b2d99e6037fe5cb2254a1f3da50846965a25cc2e53";
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final AtomicBoolean TASK_QUEUED = new AtomicBoolean(false);
+    private static volatile DexClassLoader payloadLoader;
+    private static volatile Class<?> menuHostClass;
+    private static volatile boolean nativeLoadAttempted;
+    private static volatile boolean nativeLoadSucceeded;
+    private static volatile boolean overlayInitSucceeded;
+
+    @Override
+    public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
+        if (!TARGET_PACKAGE.equals(lpparam.packageName)
+                || !TARGET_PACKAGE.equals(lpparam.processName)) {
+            return;
+        }
+
+        XposedBridge.log(TAG + ": attached to " + lpparam.packageName
+                + " process=" + lpparam.processName);
+
+        XposedHelpers.findAndHookMethod(
+                Instrumentation.class,
+                "callActivityOnResume",
+                Activity.class,
+                new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        Activity activity = (Activity) param.args[0];
+                        if (!isGameActivity(activity) || overlayInitSucceeded) {
+                            return;
+                        }
+                        if (TASK_QUEUED.compareAndSet(false, true)) {
+                            log("Unity activity resumed: " + activity.getClass().getName());
+                            MAIN.postDelayed(new BootstrapTask(activity), 1200L);
+                        }
+                    }
+                }
+        );
+    }
+
+    private static boolean isGameActivity(Activity activity) {
+        if (activity == null || activity.isFinishing()) {
+            return false;
+        }
+        for (Class<?> type = activity.getClass(); type != null; type = type.getSuperclass()) {
+            String name = type.getName();
+            if (GAME_ACTIVITY.equals(name)
+                    || "com.unity3d.player.UnityPlayerActivity".equals(name)
+                    || "com.unity3d.player.UnityPlayerGameActivity".equals(name)) {
+                return true;
+            }
+        }
+        Intent intent = activity.getIntent();
+        return activity.isTaskRoot()
+                && intent != null
+                && Intent.ACTION_MAIN.equals(intent.getAction());
+    }
+
+    private static final class BootstrapTask implements Runnable {
+        private final Activity activity;
+        private int attempts;
+
+        BootstrapTask(Activity activity) {
+            this.activity = activity;
+        }
+
+        @Override
+        public void run() {
+            try {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    TASK_QUEUED.set(false);
+                    return;
+                }
+
+                if (!nativeLoadSucceeded && !isMapped("libil2cpp.so")) {
+                    retryOrStop("libil2cpp.so has not appeared in /proc/self/maps yet");
+                    return;
+                }
+
+                if (!nativeLoadSucceeded) {
+                    loadPayload(activity);
+                }
+
+                if (!overlayInitSucceeded) {
+                    initializeOverlay(activity);
+                }
+
+                TASK_QUEUED.set(false);
+            } catch (Throwable error) {
+                log("Bootstrap failed", error);
+                // Keep the already-loaded DEX/native state. A later Activity resume may retry O().
+                TASK_QUEUED.set(false);
+            }
+        }
+
+        private void retryOrStop(String reason) {
+            attempts++;
+            if (attempts >= 90) {
+                log("Giving up after 90 seconds: " + reason);
+                TASK_QUEUED.set(false);
+                return;
+            }
+            if (attempts == 1 || attempts % 10 == 0) {
+                log(reason + " (attempt " + attempts + "/90)");
+            }
+            MAIN.postDelayed(this, 1000L);
+        }
+    }
+
+    private static synchronized void loadPayload(Activity activity) throws Throwable {
+        if (nativeLoadSucceeded) {
+            return;
+        }
+        if (nativeLoadAttempted) {
+            throw new IllegalStateException("Native load was already attempted and failed; see logcat");
+        }
+
+        Context app = activity.getApplicationContext();
+        File root = new File(app.getCodeCacheDir(), "rasiel-bootstrap");
+        File optimized = new File(root, "odex");
+        if (!root.exists() && !root.mkdirs()) {
+            throw new IllegalStateException("Cannot create payload directory: " + root);
+        }
+        if (!optimized.exists() && !optimized.mkdirs()) {
+            throw new IllegalStateException("Cannot create DEX optimized directory: " + optimized);
+        }
+
+        File dexFile = new File(root, "menu.dex");
+        File nativeFile = new File(root, "libholomod.so");
+        copyVerifiedAsset(app, "menu.dex", dexFile, DEX_SHA256);
+        copyVerifiedAsset(app, "libholomod.so", nativeFile, SO_SHA256);
+
+        if (!android.os.Process.is64Bit()) {
+            throw new IllegalStateException("This payload is ARM64-only; target process is not 64-bit");
+        }
+
+        DexClassLoader loader = new DexClassLoader(
+                dexFile.getAbsolutePath(),
+                optimized.getAbsolutePath(),
+                root.getAbsolutePath(),
+                app.getClassLoader()
+        );
+        Class<?> host = Class.forName("com.holomod.MenuHost", true, loader);
+
+        // O() uses a1() and registers pl0505; seed the current Unity Activity first.
+        Field currentActivity = host.getField("s");
+        currentActivity.set(null, activity);
+
+        Method hostLoad = host.getMethod("hostLoad", String.class);
+        nativeLoadAttempted = true;
+        hostLoad.invoke(null, nativeFile.getAbsolutePath());
+
+        payloadLoader = loader; // retain the DexClassLoader for the lifetime of the process
+        menuHostClass = host;
+        nativeLoadSucceeded = true;
+        log("menu.dex loaded; MenuHost.hostLoad() returned after System.load + nativeInit()");
+    }
+
+    private static synchronized void initializeOverlay(Activity activity) throws Throwable {
+        if (overlayInitSucceeded || menuHostClass == null) {
+            return;
+        }
+        Field currentActivity = menuHostClass.getField("s");
+        currentActivity.set(null, activity);
+
+        // MenuHost.O() is the actual UI/bootstrap entrypoint. It obtains the Application
+        // Context through ActivityThread, sets MenuHost.b and MenuHost.a, builds the overlay,
+        // registers pl0505 ActivityLifecycleCallbacks, and schedules pl2429 nativeReady polling.
+        Method initialize = menuHostClass.getMethod("O");
+        initialize.invoke(null);
+        overlayInitSucceeded = true;
+
+        int ready = 0;
+        try {
+            ready = ((Integer) menuHostClass.getMethod("nativeReady").invoke(null)).intValue();
+        } catch (Throwable ignored) {
+        }
+        log("MenuHost.O() returned; nativeReady()=" + ready
+                + "; overlay permission may still need to be granted by Android");
+    }
+
+    private static boolean isMapped(String libraryName) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream("/proc/self/maps")))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains(libraryName)) {
+                    return true;
+                }
+            }
+        } catch (Throwable error) {
+            log("Could not inspect /proc/self/maps", error);
+        }
+        return false;
+    }
+
+    private static void copyVerifiedAsset(Context target, String name, File destination,
+                                          String expectedSha256) throws Exception {
+        if (destination.isFile() && expectedSha256.equals(sha256(destination))) {
+            return;
+        }
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IllegalStateException("Cannot create " + parent);
+        }
+
+        InputStream input = openModuleAsset(target, name);
+        if (input == null) {
+            throw new IllegalStateException("Cannot open module asset " + name
+                    + "; install the Rasiel Bootstrap companion APK as well as embedding it");
+        }
+        File temporary = new File(destination.getAbsolutePath() + ".tmp");
+        try (InputStream in = input; FileOutputStream out = new FileOutputStream(temporary)) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                out.write(buffer, 0, count);
+            }
+            out.getFD().sync();
+        }
+        if (!expectedSha256.equals(sha256(temporary))) {
+            temporary.delete();
+            throw new SecurityException("SHA-256 mismatch for " + name);
+        }
+        if (destination.exists() && !destination.delete()) {
+            temporary.delete();
+            throw new IllegalStateException("Cannot replace " + destination);
+        }
+        if (!temporary.renameTo(destination)) {
+            temporary.delete();
+            throw new IllegalStateException("Cannot move payload into place: " + destination);
+        }
+        log("Copied and verified " + name + " (" + destination.length() + " bytes)");
+    }
+
+    private static InputStream openModuleAsset(Context target, String name) {
+        try {
+            Context module = target.createPackageContext(
+                    MODULE_PACKAGE, Context.CONTEXT_IGNORE_SECURITY);
+            return module.getAssets().open(name);
+        } catch (Throwable ignored) {
+        }
+        try {
+            ClassLoader loader = RasielEntry.class.getClassLoader();
+            InputStream stream = loader.getResourceAsStream("assets/" + name);
+            if (stream != null) {
+                return stream;
+            }
+            return loader.getResourceAsStream(name);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, count);
+            }
+        }
+        byte[] bytes = digest.digest();
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        }
+        return result.toString();
+    }
+
+    private static void log(String message) {
+        Log.i(TAG, message);
+        XposedBridge.log(TAG + ": " + message);
+    }
+
+    private static void log(String message, Throwable error) {
+        Log.e(TAG, message, error);
+        XposedBridge.log(TAG + ": " + message + " - " + Log.getStackTraceString(error));
+    }
+}
