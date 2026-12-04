@@ -1,0 +1,1 @@
+Build is triggered after the Android SDK workflow setup was corrected. See the repository Actions tab for the APK artifact.
