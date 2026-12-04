@@ -35,7 +35,7 @@ public final class RasielEntry implements IXposedHookLoadPackage {
             "com.nianticproject.holoholo.libholoholo.unity.UnityMainActivity";
 
     private static final String DEX_SHA256 =
-            "b5026daa979ec254535cff21d183c0e9f670e968ad4db4ce1322842121d8b69e";
+            "3341888255e7a9fa312062dfcf78e5c8a35a55cc517f483687281ceb5068fd1d";
     private static final String SO_SHA256 =
             "f6dd8f42cec06168316399b2d99e6037fe5cb2254a1f3da50846965a25cc2e53";
 
