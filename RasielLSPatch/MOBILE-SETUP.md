@@ -10,10 +10,10 @@ The supplied Pokémon GO 0.439.0 package is an APKM split set containing:
 
 Do not patch only `base.apk` and then install it by itself. The ARM64 split contains native game libraries. The split set must remain together and every APK in the set must be signed with the same certificate.
 
-The classic LSPosed/LSPatch v0.6 project is archived. The maintained LSPatch-A15 fork documents optional Shizuku support for silent installation and supports both legacy Xposed modules (the Rasiel bootstrap is a legacy module) and integrated/manager modes:
-https://github.com/konglongbt/LSPatch-A15
+The classic LSPosed/LSPatch v0.6 project is archived. The maintained JingMatrix LSPatch fork documents optional Shizuku support for silent installation and supports both legacy Xposed modules (the Rasiel bootstrap is a legacy module) and integrated/manager modes:
+https://github.com/JingMatrix/LSPatch/releases/latest
 
-Use a trusted build/release from the project's own Releases page. Do not install random repackaged LSPatch APKs.
+The original LSPosed/LSPatch v0.6 repository is archived; use the maintained fork's own release and avoid repackaged APKs.
 
 ## 1. Start Shizuku
 
@@ -40,21 +40,26 @@ Extract the artifact if GitHub gives you a ZIP, then install the APK named `app-
 
 Keep this companion app installed: the bootstrap reads `menu.dex` and `libholomod.so` from its packaged assets at runtime.
 
-## 3. Patch Pokémon GO with LSPatch Manager
+## 3. Install the original split package first
 
-1. Install the LSPatch-A15 manager from its upstream Releases page.
-2. Open it and grant Shizuku access when prompted.
-3. Select Pokémon GO and choose the Rasiel bootstrap as its Xposed module.
-4. Prefer **Integrated mode** if you want the patched game to carry its module configuration. Manager mode keeps a dependency on the LSPatch manager.
-5. Before installing, verify that the manager is patching and reinstalling the complete split package (base plus ARM64 split), not just a standalone base APK.
+The phone workflow is to install the complete APKM first, then choose the installed app in LSPatch. Do not feed only `base.apk` to LSPatch.
 
-### Split-package blocker
+1. Install the supplied Pokémon GO APKM with APKMirror Installer or another split-aware installer. Keep both `base.apk` and `split_config.arm64_v8a.apk` selected.
+2. Confirm Pokémon GO launches normally before patching.
+3. Install the LSPatch manager from the maintained [JingMatrix releases](https://github.com/JingMatrix/LSPatch/releases/latest).
+4. Open it and grant Shizuku access when prompted.
 
-The current Rasiel project has a verified command-line workflow for the exact two-file APKM split set. I have not verified that the LSPatch-A15 phone manager can patch and reinstall this Pokémon GO split set as a unit. If its UI only offers a single APK or only the base APK, stop there; do not install that output. A successful Shizuku grant does not solve split-APK handling.
+## 4. Patch the installed app
 
-In that case, use the command-line workflow in `scripts/patch_apkm.sh` on a computer, which re-signs the ARM64 split with the same key as the patched base. Shizuku can still be used for phone-side management, but it is not a replacement for the split-aware patching step.
+1. In LSPatch, choose the option to patch an **installed app** and select Pokémon GO.
+2. Choose **Integrated mode**.
+3. Add the Rasiel bootstrap module. If LSPatch offers **Select an installed app**, choose the installed Rasiel bootstrap companion APK.
+4. Start patching and inspect the output summary. If LSPatch cannot process the installed split package, stop; do not install a base-only result.
+5. Install the patched result through LSPatch/Shizuku if it offers that action.
 
-## 4. First launch and diagnostics
+The upstream LSPatch manager is designed around APK patching, and split-app handling can vary by version/device. This installed-app route is the best on-device path, but it has not yet been runtime-tested with this exact Pokémon GO APKM. If the manager refuses the split package, use the computer script in `scripts/patch_apkm.sh`, which explicitly handles the supplied base + ARM64 split pair.
+
+## 5. First launch and diagnostics
 
 - Grant **Display over other apps** to Pokémon GO if Android prompts for it.
 - Launch Pokémon GO and check the LSPatch module/framework log for `RasielBootstrap`.
