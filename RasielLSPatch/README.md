@@ -28,11 +28,15 @@ Output:
 
 Install this companion APK on the phone as well as embedding it with LSPatch. The module uses its package assets as the reliable source for `menu.dex` and `libholomod.so`; it also has a classloader-resource fallback.
 
+## Mobile setup with Shizuku + LSPatch Manager
+
+See [MOBILE-SETUP.md](MOBILE-SETUP.md) for the phone-only setup, Shizuku pairing, module installation, and the split-APK limitation. Shizuku can authorize silent installs, but it does not itself patch APKs or make a split package patchable.
+
 ## Patch the supplied APKM split set
 
 The supplied APKM contains exactly `base.apk` and `split_config.arm64_v8a.apk`. LSPatch's CLI patches individual APK paths, so the script patches the base and re-signs the ARM64 split with the **same** custom key. Android requires all APKs in one split install to share the same signer.
 
-Requirements: Java/keytool, `lspatch.jar`, `zipalign`, `apksigner`, `adb`, and a built module APK.
+Requirements: Java/keytool, `lspatch.jar`, `zipalign`, `apksigner`, and a built module APK. `adb` is required only if you request automatic installation.
 
 ```bash
 ./scripts/patch_apkm.sh \
@@ -41,7 +45,7 @@ Requirements: Java/keytool, `lspatch.jar`, `zipalign`, `apksigner`, `adb`, and a
   app/build/outputs/apk/release/app-release.apk
 ```
 
-The script writes the patched base and signed split into `out/`, installs the companion module APK, then installs the split set with `adb install-multiple`.
+The script writes the patched base and signed split into `out/` and does not install anything by default. Add `INSTALL=1` before the command to install through ADB. The signing password is supplied through `KEYSTORE_PASS`; never commit it. Keep the generated keystore and the same password for future updates.
 
 If the original Pokémon GO is already installed, Android will reject an update signed with the new patch key. Uninstall the original first (this removes its local app data), or use a signing identity that matches the installed package. Do not uninstall until you have backed up anything you need.
 
