@@ -13,6 +13,10 @@ This project packages the exact `menu.dex` and `libholomod.so` recovered from th
 
 The bootstrap deliberately calls `MenuHost.O()` after `hostLoad()` and does **not** wait for `nativeReady()==1` first: `O()` itself schedules Rasiel's `pl2429` readiness polling. Waiting before `O()` would risk delaying the UI entrypoint unnecessarily.
 
+## Privacy changes in the bundled DEX
+
+The build workflow runs `scripts/patch_privacy.py` before verifying the payload hash and compiling the companion APK. It disables the periodic heartbeat (`MenuHost.l0`) and catch/hunt webhook (`MenuHost.l5`) that carried the stable Android-ID-derived hash. It also changes the identifier and payload-version readers (`MenuHost.r5` and `MenuHost.s5`) to return an empty string as a defensive guard. This stops those two telemetry POST paths; it does not disable unrelated Rasiel features or unrelated network services. The `v` field previously described as an app version is actually `payloadVersion` from `files/p/manifest.json`.
+
 ## Build
 
 Requirements: Android Studio or Gradle 8.9, Android SDK Platform 35, Build Tools 35.0.0, and internet access for the Xposed API dependency.
