@@ -44,6 +44,7 @@ public final class RasielEntry implements IXposedHookLoadPackage {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean TASK_QUEUED = new AtomicBoolean(false);
+    private static final AtomicBoolean NATIVE_LOAD_STARTED = new AtomicBoolean(false);
     private static volatile DexClassLoader payloadLoader;
     private static volatile Class<?> menuHostClass;
     private static volatile boolean nativeLoadAttempted;
@@ -140,7 +141,8 @@ public final class RasielEntry implements IXposedHookLoadPackage {
                 }
 
                 if (!nativeLoadSucceeded) {
-                    loadPayload(activity);
+                    startNativeLoad(activity);
+                    return;
                 }
 
                 if (!overlayInitSucceeded) {
@@ -153,6 +155,43 @@ public final class RasielEntry implements IXposedHookLoadPackage {
                 // Keep the already-loaded DEX/native state. A later Activity resume may retry O().
                 TASK_QUEUED.set(false);
             }
+        }
+
+        private void startNativeLoad(final Activity activity) {
+            if (!NATIVE_LOAD_STARTED.compareAndSet(false, true)) {
+                return;
+            }
+            log("Starting MenuHost.hostLoad()/nativeInit() on a worker thread");
+            Thread worker = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        loadPayload(activity);
+                        MAIN.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                NATIVE_LOAD_STARTED.set(false);
+                                try {
+                                    if (!activity.isFinishing() && !activity.isDestroyed()
+                                            && nativeLoadSucceeded && !overlayInitSucceeded) {
+                                        initializeOverlay(activity);
+                                    }
+                                } catch (Throwable error) {
+                                    log("Overlay initialization failed", error);
+                                } finally {
+                                    TASK_QUEUED.set(false);
+                                }
+                            }
+                        });
+                    } catch (final Throwable error) {
+                        log("Background native load failed", error);
+                        NATIVE_LOAD_STARTED.set(false);
+                        TASK_QUEUED.set(false);
+                    }
+                }
+            }, "Rasiel-NativeInit");
+            worker.setDaemon(true);
+            worker.start();
         }
 
         private void retryOrStop(String reason) {
