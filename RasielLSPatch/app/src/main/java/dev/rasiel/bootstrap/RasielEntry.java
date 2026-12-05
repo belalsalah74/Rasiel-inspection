@@ -29,7 +29,10 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public final class RasielEntry implements IXposedHookLoadPackage {
     private static final String TAG = "RasielBootstrap";
-    private static final String TARGET_PACKAGE = "com.nianticlabs.pokemongo";
+    private static final String[] TARGET_PACKAGES = {
+            "com.nianticlabs.pokemongo",
+            "com.niantic.rasiel"
+    };
     private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap";
     private static final String GAME_ACTIVITY =
             "com.nianticproject.holoholo.libholoholo.unity.UnityMainActivity";
@@ -49,8 +52,8 @@ public final class RasielEntry implements IXposedHookLoadPackage {
 
     @Override
     public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
-        if (!TARGET_PACKAGE.equals(lpparam.packageName)
-                || !TARGET_PACKAGE.equals(lpparam.processName)) {
+        if (!isTargetPackage(lpparam.packageName)
+                || !isTargetProcess(lpparam.packageName, lpparam.processName)) {
             return;
         }
 
@@ -75,6 +78,26 @@ public final class RasielEntry implements IXposedHookLoadPackage {
                     }
                 }
         );
+    }
+
+
+    private static boolean isTargetPackage(String packageName) {
+        if (packageName == null) {
+            return false;
+        }
+        for (String target : TARGET_PACKAGES) {
+            if (target.equals(packageName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTargetProcess(String packageName, String processName) {
+        // Accept the main process and named app subprocesses for either supported package.
+        return processName != null
+                && (processName.equals(packageName)
+                || processName.startsWith(packageName + ":"));
     }
 
     private static boolean isGameActivity(Activity activity) {
