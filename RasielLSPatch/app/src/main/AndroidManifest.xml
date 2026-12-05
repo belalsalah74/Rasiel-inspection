@@ -6,5 +6,23 @@
         <meta-data android:name="xposedmodule" android:value="true" />
         <meta-data android:name="xposeddescription" android:value="Loads the supplied Rasiel DEX and ARM64 native payload in Pokémon GO 0.439.0" />
         <meta-data android:name="xposedminversion" android:value="82" />
+        <activity
+            android:name=".WebAuthRedirectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="true"
+            android:launchMode="singleTop"
+            android:noHistory="true"
+            android:taskAffinity="dev.rasiel.bootstrap.oauth"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="com.googleusercontent.apps.848232511240-dmrj3gba506c9svge2p9gq35p1fg654p"
+                    />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

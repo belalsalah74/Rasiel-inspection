@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -34,6 +35,11 @@ public final class RasielEntry implements IXposedHookLoadPackage {
             "com.niantic.rasiel"
     };
     private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap";
+    private static final String GOOGLE_REDIRECT_SCHEME =
+            "com.googleusercontent.apps.848232511240-dmrj3gba506c9svge2p9gq35p1fg654p";
+    private static final String GOOGLE_REDIRECT_PATH = "/oauth2redirect";
+    private static final String EXTRA_REDIRECT_URI = "dev.rasiel.bootstrap.extra.REDIRECT_URI";
+    private static final String REDIRECT_ACTION = "dev.rasiel.bootstrap.action.GOOGLE_REDIRECT";
     private static final String GAME_ACTIVITY =
             "com.nianticproject.holoholo.libholoholo.unity.UnityMainActivity";
 
@@ -45,6 +51,10 @@ public final class RasielEntry implements IXposedHookLoadPackage {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean TASK_QUEUED = new AtomicBoolean(false);
     private static final AtomicBoolean NATIVE_LOAD_STARTED = new AtomicBoolean(false);
+    private static final AtomicBoolean AUTH_HOOK_INSTALLED = new AtomicBoolean(false);
+    private static final AtomicBoolean REDIRECT_DISPATCHING = new AtomicBoolean(false);
+    private static volatile Uri pendingRedirectUri;
+    private static volatile String lastRedirectUri;
     private static volatile DexClassLoader payloadLoader;
     private static volatile Class<?> menuHostClass;
     private static volatile boolean nativeLoadAttempted;
@@ -61,6 +71,25 @@ public final class RasielEntry implements IXposedHookLoadPackage {
         XposedBridge.log(TAG + ": attached to " + lpparam.packageName
                 + " process=" + lpparam.processName);
 
+        installGoogleWebLoginHook(lpparam.classLoader);
+        installLegacyRedirectHook(lpparam.classLoader);
+
+        XposedHelpers.findAndHookMethod(
+                Instrumentation.class,
+                "callActivityOnNewIntent",
+                Activity.class,
+                Intent.class,
+                new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        Activity activity = (Activity) param.args[0];
+                        if (activity != null && isTargetPackage(activity.getPackageName())) {
+                            captureRedirect(activity, (Intent) param.args[1]);
+                        }
+                    }
+                }
+        );
+
         XposedHelpers.findAndHookMethod(
                 Instrumentation.class,
                 "callActivityOnResume",
@@ -69,6 +98,12 @@ public final class RasielEntry implements IXposedHookLoadPackage {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         Activity activity = (Activity) param.args[0];
+                        if (activity == null || !isTargetPackage(activity.getPackageName())) {
+                            return;
+                        }
+                        // Cold-start OAuth returns arrive in Activity.getIntent(); warm returns
+                        // are captured by callActivityOnNewIntent above.
+                        captureRedirect(activity, activity.getIntent());
                         if (!isGameActivity(activity) || overlayInitSucceeded) {
                             return;
                         }
@@ -99,6 +134,175 @@ public final class RasielEntry implements IXposedHookLoadPackage {
         return processName != null
                 && (processName.equals(packageName)
                 || processName.startsWith(packageName + ":"));
+    }
+
+    /**
+     * Niantic's native GoogleSignInClient flow is not the web OAuth flow expected by the
+     * bundled Rasiel GoogleWebAuth implementation. Intercept the exact Kotlin callback
+     * entrypoint and hand the same Function1 callback to GoogleWebAuth.
+     */
+    private static void installGoogleWebLoginHook(ClassLoader gameClassLoader) {
+        if (!AUTH_HOOK_INSTALLED.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            Class<?> companion = XposedHelpers.findClass(
+                    "com.nianticlabs.platform.authgooglesignin.SignInManager$Companion",
+                    gameClassLoader);
+            Class<?> googleSignInClient = XposedHelpers.findClass(
+                    "com.google.android.gms.auth.api.signin.GoogleSignInClient",
+                    gameClassLoader);
+            Class<?> function1 = XposedHelpers.findClass(
+                    "kotlin.jvm.functions.Function1", gameClassLoader);
+
+            XposedHelpers.findAndHookMethod(
+                    companion,
+                    "signIn",
+                    Activity.class,
+                    googleSignInClient,
+                    function1,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            Activity activity = (Activity) param.args[0];
+                            Object callback = param.args[2];
+                            if (activity == null || callback == null) {
+                                log("Google web-login hook received an empty Activity/callback; "
+                                        + "leaving the original Google Sign-In flow intact");
+                                return;
+                            }
+                            if (invokeGoogleWebSignIn(activity, callback)) {
+                                // Do not launch Google Play Services' native SignInHub UI.
+                                param.setResult(null);
+                            }
+                        }
+                    }
+            );
+            log("Hooked SignInManager$Companion.signIn(Activity, GoogleSignInClient, Function1)");
+        } catch (Throwable error) {
+            AUTH_HOOK_INSTALLED.set(false);
+            log("Could not install Google web-login hook; native Google Sign-In remains enabled",
+                    error);
+        }
+    }
+
+    private static boolean invokeGoogleWebSignIn(Activity activity, Object callback) {
+        DexClassLoader loader = payloadLoader;
+        if (loader == null) {
+            log("Google sign-in requested before Rasiel payload was ready; using original flow");
+            return false;
+        }
+        try {
+            Class<?> webAuth = Class.forName("com.holomod.GoogleWebAuth", true, loader);
+            Method signIn = webAuth.getMethod("signIn", Activity.class, Object.class);
+            signIn.invoke(null, activity, callback);
+            log("Google sign-in redirected to Rasiel's PKCE browser OAuth flow");
+            return true;
+        } catch (Throwable error) {
+            log("Could not start Rasiel browser OAuth; using original Google Sign-In flow",
+                    unwrapReflectionError(error));
+            return false;
+        }
+    }
+
+    private static Throwable unwrapReflectionError(Throwable error) {
+        Throwable current = error;
+        while (current instanceof java.lang.reflect.InvocationTargetException
+                && ((java.lang.reflect.InvocationTargetException) current).getCause() != null) {
+            current = ((java.lang.reflect.InvocationTargetException) current).getCause();
+        }
+        return current;
+    }
+
+    private static void installLegacyRedirectHook(ClassLoader gameClassLoader) {
+        try {
+            Class<?> boot = XposedHelpers.findClassIfExists("com.holomod.Boot", gameClassLoader);
+            if (boot == null) {
+                log("No legacy Boot redirect class in target; companion callback Activity will handle redirects");
+                return;
+            }
+            XposedHelpers.findAndHookMethod(
+                    boot,
+                    "onRedirect",
+                    Uri.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            Uri uri = (Uri) param.args[0];
+                            if (isGoogleRedirect(uri)) {
+                                queueGoogleRedirect(uri);
+                                // The legacy Boot reflection bridge is not initialized by this
+                                // LSPatch bootstrap. Deliver directly to the loaded payload instead.
+                                param.setResult(null);
+                            }
+                        }
+                    }
+            );
+            log("Hooked legacy Boot.onRedirect(Uri) for browser callback compatibility");
+        } catch (Throwable error) {
+            log("Could not hook legacy Boot redirect; companion callback Activity remains available",
+                    error);
+        }
+    }
+
+    private static void captureRedirect(Activity activity, Intent intent) {
+        if (activity == null || intent == null) {
+            return;
+        }
+        Uri uri = intent.getData();
+        if (uri == null) {
+            String raw = intent.getStringExtra(EXTRA_REDIRECT_URI);
+            if (raw != null) {
+                try {
+                    uri = Uri.parse(raw);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        queueGoogleRedirect(uri);
+    }
+
+    private static void queueGoogleRedirect(Uri uri) {
+        if (!isGoogleRedirect(uri)) {
+            return;
+        }
+        String value = uri.toString();
+        synchronized (RasielEntry.class) {
+            if (value.equals(lastRedirectUri)) {
+                return;
+            }
+            lastRedirectUri = value;
+            pendingRedirectUri = uri;
+        }
+        log("Captured Google OAuth redirect in game process");
+        dispatchPendingRedirect();
+    }
+
+    private static boolean isGoogleRedirect(Uri uri) {
+        return uri != null
+                && GOOGLE_REDIRECT_SCHEME.equals(uri.getScheme())
+                && GOOGLE_REDIRECT_PATH.equals(uri.getPath());
+    }
+
+    private static void dispatchPendingRedirect() {
+        final Uri uri = pendingRedirectUri;
+        final DexClassLoader loader = payloadLoader;
+        if (uri == null || loader == null
+                || !REDIRECT_DISPATCHING.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            Class<?> webAuth = Class.forName("com.holomod.GoogleWebAuth", true, loader);
+            Method onRedirect = webAuth.getMethod("onRedirect", Uri.class);
+            onRedirect.invoke(null, uri);
+            pendingRedirectUri = null;
+            log("Delivered Google OAuth redirect to GoogleWebAuth.onRedirect()");
+        } catch (Throwable error) {
+            log("Could not deliver Google OAuth redirect; it remains pending for retry",
+                    unwrapReflectionError(error));
+        } finally {
+            REDIRECT_DISPATCHING.set(false);
+        }
     }
 
     private static boolean isGameActivity(Activity activity) {
@@ -258,6 +462,7 @@ public final class RasielEntry implements IXposedHookLoadPackage {
         payloadLoader = loader; // retain the DexClassLoader for the lifetime of the process
         menuHostClass = host;
         nativeLoadSucceeded = true;
+        dispatchPendingRedirect();
         log("menu.dex loaded; MenuHost.hostLoad() returned after System.load + nativeInit()");
     }
 
