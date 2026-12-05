@@ -42,7 +42,7 @@ def patch(path: Path) -> None:
         )
     if len(data) < FILE_OFFSET + 4:
         raise SystemExit("libholomod.so is truncated")
-    if data[:4] != b"\\x7fELF" or struct.unpack_from("<H", data, 18)[0] != 183:
+    if data[:4] != bytes((0x7F, 0x45, 0x4C, 0x46)) or struct.unpack_from("<H", data, 18)[0] != 183:
         raise SystemExit("Expected an AArch64 ELF shared library")
     if data[FILE_OFFSET:FILE_OFFSET + 4] != EXPECTED:
         raise SystemExit(
