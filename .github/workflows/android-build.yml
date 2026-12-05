@@ -3,7 +3,7 @@ name: Android module build
 on:
   workflow_dispatch:
   push:
-    branches: [main, ci/android-build]
+    branches: [main, ci/android-build, fix/native-init-invalid-hook]
     paths:
       - 'RasielLSPatch/**'
       - 'RasielLSPatch-source.zip'
@@ -56,6 +56,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 "$PROJECT_DIR/scripts/patch_privacy.py" "$PROJECT_DIR/app/src/main/assets/menu.dex"
+      - name: Guard unresolved native hook target
+        if: steps.payload.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$PROJECT_DIR/scripts/patch_native_init.py" "$PROJECT_DIR/app/src/main/assets/libholomod.so"
       - name: Verify native payload integrity
         if: steps.payload.outputs.ready == 'true'
         shell: bash
