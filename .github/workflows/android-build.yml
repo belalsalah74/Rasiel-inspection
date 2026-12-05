@@ -3,7 +3,7 @@ name: Android module build
 on:
   workflow_dispatch:
   push:
-    branches: [main, ci/android-build]
+    branches: [main, ci/android-build, fix/web-google-login]
     paths:
       - 'RasielLSPatch/**'
       - 'RasielLSPatch-source.zip'
