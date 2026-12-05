@@ -21,7 +21,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="com.googleusercontent.apps.848232511240-dmrj3gba506c9svge2p9gq35p1fg654p"
-                    android:path="/oauth2redirect" />
+                    />
             </intent-filter>
         </activity>
     </application>
