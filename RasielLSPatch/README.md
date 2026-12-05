@@ -17,6 +17,14 @@ The bootstrap deliberately calls `MenuHost.O()` after `hostLoad()` and does **no
 
 The build workflow runs `scripts/patch_privacy.py` before verifying the payload hash and compiling the companion APK. It disables the periodic heartbeat (`MenuHost.l0`) and catch/hunt webhook (`MenuHost.l5`) that carried the stable Android-ID-derived hash. It also changes the identifier and payload-version readers (`MenuHost.r5` and `MenuHost.s5`) to return an empty string as a defensive guard. This stops those two telemetry POST paths; it does not disable unrelated Rasiel features or unrelated network services. The `v` field previously described as an app version is actually `payloadVersion` from `files/p/manifest.json`.
 
+## Native-init compatibility guard
+
+The inspected Pokémon GO 0.439.0 ARM64 process resolves one hook target (module index 2, offset `0xA3EC`) to the invalid low pointer value `0x2`. The original hook installer only rejects a null pointer, then dereferences this value at `libholomod.so+0x311B0`, producing the repeated `SIGSEGV` seen in the device tombstones.
+
+The build workflow runs `scripts/patch_native_init.py` against the supplied `libholomod.so`. It verifies the exact original SHA-256, ELF/AArch64 header, callsite instruction, and the caller's existing error-handling instructions. It replaces only the call at VMA `0x2BFD0` for this one target with a return value of `-1`. The native initializer already treats `-1` as a non-fatal hook-install failure and continues with subsequent hooks.
+
+This intentionally disables **one** unsupported hook; it does not rewrite the native hook resolver globally or claim that the affected game feature is fixed. In particular, GPS must be verified on-device after initialization succeeds. Other native hooks and their code remain unchanged. The bootstrap also makes the copied native library read-only before `System.load()` to avoid Android 15's writable-library warning.
+
 ## Build
 
 Requirements: Android Studio or Gradle 8.9, Android SDK Platform 35, Build Tools 35.0.0, and internet access for the Xposed API dependency.
