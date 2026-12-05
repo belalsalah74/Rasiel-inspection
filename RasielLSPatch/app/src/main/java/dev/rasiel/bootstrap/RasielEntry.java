@@ -40,7 +40,7 @@ public final class RasielEntry implements IXposedHookLoadPackage {
     private static final String DEX_SHA256 =
             "3341888255e7a9fa312062dfcf78e5c8a35a55cc517f483687281ceb5068fd1d";
     private static final String SO_SHA256 =
-            "f6dd8f42cec06168316399b2d99e6037fe5cb2254a1f3da50846965a25cc2e53";
+            "f2aa6cd1603a2f2b048b41f432ef8b36699d7eabf9c3689a39244b5834595e53";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean TASK_QUEUED = new AtomicBoolean(false);
@@ -230,6 +230,7 @@ public final class RasielEntry implements IXposedHookLoadPackage {
         File nativeFile = new File(root, "libholomod.so");
         copyVerifiedAsset(app, "menu.dex", dexFile, DEX_SHA256);
         copyVerifiedAsset(app, "libholomod.so", nativeFile, SO_SHA256);
+        makeNativeReadOnly(nativeFile);
 
         // Android 14+ rejects dynamically loaded DEX files that are writable.
         // Apply this even when the cached DEX already exists from a prior launch.
@@ -308,6 +309,16 @@ public final class RasielEntry implements IXposedHookLoadPackage {
             throw new SecurityException("Could not make DEX read-only: " + dexFile);
         }
         log("DEX permissions set to read-only before DexClassLoader");
+    }
+
+    private static void makeNativeReadOnly(File nativeFile) throws Exception {
+        // Android 15 warns for writable files passed to System.load().
+        android.system.Os.chmod(nativeFile.getAbsolutePath(), 0444);
+        android.system.StructStat stat = android.system.Os.stat(nativeFile.getAbsolutePath());
+        if ((stat.st_mode & 0222) != 0 || nativeFile.canWrite()) {
+            throw new SecurityException("Could not make native library read-only: " + nativeFile);
+        }
+        log("Native library permissions set to read-only before System.load()");
     }
 
     private static void copyVerifiedAsset(Context target, String name, File destination,
