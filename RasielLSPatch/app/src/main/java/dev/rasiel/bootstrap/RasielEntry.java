@@ -72,6 +72,7 @@ public final class RasielEntry implements IXposedHookLoadPackage {
                 + " process=" + lpparam.processName);
 
         installGoogleWebLoginHook(lpparam.classLoader);
+        installLegacyRedirectHook(lpparam.classLoader);
 
         XposedHelpers.findAndHookMethod(
                 Instrumentation.class,
@@ -213,6 +214,37 @@ public final class RasielEntry implements IXposedHookLoadPackage {
         return current;
     }
 
+    private static void installLegacyRedirectHook(ClassLoader gameClassLoader) {
+        try {
+            Class<?> boot = XposedHelpers.findClassIfExists("com.holomod.Boot", gameClassLoader);
+            if (boot == null) {
+                log("No legacy Boot redirect class in target; companion callback Activity will handle redirects");
+                return;
+            }
+            XposedHelpers.findAndHookMethod(
+                    boot,
+                    "onRedirect",
+                    Uri.class,
+                    new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            Uri uri = (Uri) param.args[0];
+                            if (isGoogleRedirect(uri)) {
+                                queueGoogleRedirect(uri);
+                                // The legacy Boot reflection bridge is not initialized by this
+                                // LSPatch bootstrap. Deliver directly to the loaded payload instead.
+                                param.setResult(null);
+                            }
+                        }
+                    }
+            );
+            log("Hooked legacy Boot.onRedirect(Uri) for browser callback compatibility");
+        } catch (Throwable error) {
+            log("Could not hook legacy Boot redirect; companion callback Activity remains available",
+                    error);
+        }
+    }
+
     private static void captureRedirect(Activity activity, Intent intent) {
         if (activity == null || intent == null) {
             return;
@@ -227,6 +259,10 @@ public final class RasielEntry implements IXposedHookLoadPackage {
                 }
             }
         }
+        queueGoogleRedirect(uri);
+    }
+
+    private static void queueGoogleRedirect(Uri uri) {
         if (!isGoogleRedirect(uri)) {
             return;
         }
