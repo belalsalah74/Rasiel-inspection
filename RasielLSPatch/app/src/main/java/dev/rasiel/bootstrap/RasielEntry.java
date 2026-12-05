@@ -192,6 +192,10 @@ public final class RasielEntry implements IXposedHookLoadPackage {
         copyVerifiedAsset(app, "menu.dex", dexFile, DEX_SHA256);
         copyVerifiedAsset(app, "libholomod.so", nativeFile, SO_SHA256);
 
+        // Android 14+ rejects dynamically loaded DEX files that are writable.
+        // Apply this even when the cached DEX already exists from a prior launch.
+        makeDexReadOnly(dexFile);
+
         if (!android.os.Process.is64Bit()) {
             throw new IllegalStateException("This payload is ARM64-only; target process is not 64-bit");
         }
@@ -254,6 +258,17 @@ public final class RasielEntry implements IXposedHookLoadPackage {
             log("Could not inspect /proc/self/maps", error);
         }
         return false;
+    }
+
+
+    private static void makeDexReadOnly(File dexFile) throws Exception {
+        // 0444: owner/group/other can read; nobody can write.
+        android.system.Os.chmod(dexFile.getAbsolutePath(), 0444);
+        android.system.StructStat stat = android.system.Os.stat(dexFile.getAbsolutePath());
+        if ((stat.st_mode & 0222) != 0 || dexFile.canWrite()) {
+            throw new SecurityException("Could not make DEX read-only: " + dexFile);
+        }
+        log("DEX permissions set to read-only before DexClassLoader");
     }
 
     private static void copyVerifiedAsset(Context target, String name, File destination,
