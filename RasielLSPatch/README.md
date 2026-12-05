@@ -1,6 +1,6 @@
 # Rasiel LSPatch bootstrap — Pokémon GO 0.439.0 ARM64
 
-This project packages the exact `menu.dex` and `libholomod.so` recovered from the supplied Rasiel payload and loads them inside `com.nianticlabs.pokemongo` without root.
+This project packages the exact `menu.dex` and `libholomod.so` recovered from the supplied Rasiel payload and loads them inside either the official `com.nianticlabs.pokemongo` package or the Morphe package `com.niantic.rasiel` without root.
 
 ## Findings used by the bootstrap
 
@@ -55,6 +55,7 @@ If the original Pokémon GO is already installed, Android will reject an update 
 
 ## Runtime requirements
 
+- Supported host package names: `com.nianticlabs.pokemongo` and `com.niantic.rasiel` (Morphe clone).
 - Android 9 or newer; this payload is ARM64-only.
 - Pokémon GO's **Display over other apps** permission must be granted when Rasiel requests it.
 - The module waits for the Unity main Activity and `libil2cpp.so` mapping before loading the payload.
