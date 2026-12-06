@@ -2,6 +2,12 @@ plugins {
     id 'com.android.application'
 }
 
+def rasielKeystorePath = System.getenv('RASIEL_KEYSTORE_PATH')
+def rasielKeystorePassword = System.getenv('RASIEL_KEYSTORE_PASSWORD')
+def rasielKeyAlias = System.getenv('RASIEL_KEY_ALIAS') ?: 'rasiel-bootstrap'
+def rasielKeyPassword = System.getenv('RASIEL_KEY_PASSWORD') ?: rasielKeystorePassword
+def hasStableSigning = rasielKeystorePath && rasielKeystorePassword && rasielKeyAlias && rasielKeyPassword
+
 android {
     namespace 'dev.rasiel.bootstrap'
     compileSdk 35
@@ -19,9 +25,24 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    signingConfigs {
+        if (hasStableSigning) {
+            stable {
+                storeFile file(rasielKeystorePath)
+                storeType 'PKCS12'
+                storePassword rasielKeystorePassword
+                keyAlias rasielKeyAlias
+                keyPassword rasielKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
+            if (hasStableSigning) {
+                signingConfig signingConfigs.stable
+            }
         }
     }
 }
