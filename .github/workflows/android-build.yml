@@ -119,11 +119,15 @@ jobs:
             gradle --no-daemon --stacktrace :app:assembleDebug
             APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
             echo "variant=debug" >> "$GITHUB_OUTPUT"
-            echo "::warning::No stable signing secrets configured. This debug APK cannot update a prior install unless its signing certificate matches."
           fi
-          test -s "$APK"
+          if [[ ! -s "$APK" ]]; then
+            echo "::error::APK output missing: $APK"
+            exit 1
+          fi
+          SHA="$(sha256sum "$APK" | awk '{print $1}')"
           echo "path=$APK" >> "$GITHUB_OUTPUT"
-          echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "Built $APK ($SHA)"
       - name: Upload build artifact
         if: steps.payload.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
