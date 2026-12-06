@@ -142,6 +142,7 @@ jobs:
           {
             echo '## Rasiel bootstrap build'
             echo '- Artifact: Rasiel Bootstrap v2'
-            echo '- Variant: ${{ steps.build.outputs.variant }}'\n            echo '- SHA-256: ${{ steps.build.outputs.sha256 }}'
+            echo '- Variant: ${{ steps.build.outputs.variant }}'
+            echo '- SHA-256: ${{ steps.build.outputs.sha256 }}'
             echo '- Companion module only; not a modified game APK.'
           } >> "$GITHUB_STEP_SUMMARY"
