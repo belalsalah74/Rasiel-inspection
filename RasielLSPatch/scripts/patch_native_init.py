@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Fail closed for one invalid native hook target found in the 0.439.0 payload.
+"""Fail closed when the 0.439.0 native hook resolver returns an invalid pointer.
 
-The original hook installer dereferences the value resolved for module 2,
-offset 0xA3EC. On the supplied Morphe build it resolves to 0x2, then crashes
-at libholomod.so+0x311B0. The nativeInit caller already treats -1 as a
-non-fatal "hook unavailable" result and continues with the remaining hooks.
+The supplied Morphe build previously resolved hook targets to the low pointer
+0x2. The resolver only rejected NULL before reading the target's first
+instruction, so it faulted at libholomod.so+0x311B0. Reports now show this for
+more than one module/offset (module 2 + 0xA3EC and module 3 + 0xA37E).
 
-This script replaces only the BL at VMA 0x2BFD0 with 'mov w0, #-1'.
-The caller's existing cmn/b.eq sequence then follows its failure path.
+The resolver already has an error path at VMA 0x31218 that logs the failed
+lookup and returns -1. Every caller checks for -1 and skips that unavailable
+hook while continuing initialization.
+
+This patch replaces the NULL-only check + unsafe dereference with:
+    cmp x20, #0x10000
+    b.lo 0x31218
+
+Real executable mappings in this 64-bit Android process are well above 64 KiB;
+low values such as 0x2 are invalid and now take the existing safe error path.
 """
 from __future__ import annotations
 
@@ -17,50 +25,83 @@ import sys
 from pathlib import Path
 
 ORIGINAL_SHA256 = "f6dd8f42cec06168316399b2d99e6037fe5cb2254a1f3da50846965a25cc2e53"
-PATCHED_SHA256 = "f2aa6cd1603a2f2b048b41f432ef8b36699d7eabf9c3689a39244b5834595e53"
-# PT_LOAD #2 has p_offset=0x11094 and p_vaddr=0x21094 (delta 0x10000).
-CALLSITE_VMA = 0x2BFD0
-FILE_OFFSET = CALLSITE_VMA - 0x10000
-EXPECTED = bytes.fromhex("43140094")  # bl 0x310dc
-PATCH = bytes.fromhex("00008012")     # mov w0, #-1
+PATCHED_SHA256 = "359cf1b0d6fcc553c802eeedc06281472e6b030de629fb119e37da8d5298e6ec"
+
+# PT_LOAD #2 maps VMA 0x21094 at file offset 0x11094 (delta 0x10000).
+PATCH_VMA = 0x311AC
+FILE_OFFSET = PATCH_VMA - 0x10000
+EXPECTED = bytes.fromhex("740300b4890240b9")  # cbz x20, error; ldr w9, [x20]
+PATCH = bytes.fromhex("9f4240f143030054")     # cmp x20, #0x10000; b.lo 0x31218
+
+# Verify the two observed failing lookup callsites still use the resolver and
+# have the caller's existing -1 handling before changing the shared resolver.
+OBSERVED_CALLSITES = (
+    (0x2BFD0, bytes.fromhex("43140094"), "module 2 / offset 0xA3EC"),
+    (0x2C018, bytes.fromhex("31140094"), "module 3 / offset 0xA37E"),
+)
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def file_offset(vma: int) -> int:
+    return vma - 0x10000
+
+
 def patch(path: Path) -> None:
     data = bytearray(path.read_bytes())
     current = sha256(data)
+
     if current == PATCHED_SHA256:
-        print("Native hook guard already applied.")
+        print("Native low-pointer guard already applied.")
         return
     if current != ORIGINAL_SHA256:
         raise SystemExit(
             f"Unexpected libholomod.so SHA-256: {current}; "
             f"expected {ORIGINAL_SHA256} or already-patched {PATCHED_SHA256}"
         )
-    if len(data) < FILE_OFFSET + 4:
+    if len(data) < FILE_OFFSET + len(EXPECTED):
         raise SystemExit("libholomod.so is truncated")
-    if data[:4] != bytes((0x7F, 0x45, 0x4C, 0x46)) or struct.unpack_from("<H", data, 18)[0] != 183:
+    if data[:4] != bytes((0x7F, 0x45, 0x4C, 0x46)):
+        raise SystemExit("Expected an ELF shared library")
+    if struct.unpack_from("<H", data, 18)[0] != 183:
         raise SystemExit("Expected an AArch64 ELF shared library")
-    if data[FILE_OFFSET:FILE_OFFSET + 4] != EXPECTED:
+
+    for vma, expected_call, description in OBSERVED_CALLSITES:
+        offset = file_offset(vma)
+        if data[offset:offset + 4] != expected_call:
+            raise SystemExit(
+                f"Unexpected resolver callsite for {description}: "
+                f"{data[offset:offset + 4].hex()}"
+            )
+        if data[offset + 4:offset + 12] != bytes.fromhex("1f040031c0000054"):
+            raise SystemExit(
+                f"Caller no longer has the expected -1 skip path for {description}"
+            )
+
+    # The existing resolver's error block at 0x31218 must still return -1.
+    error_offset = file_offset(0x31218)
+    if data[error_offset:error_offset + 4] != bytes.fromhex("627e4093"):
+        raise SystemExit("Unexpected native resolver error block at 0x31218")
+    if data[file_offset(0x31230):file_offset(0x31234)] != bytes.fromhex("00008012"):
+        raise SystemExit("Native resolver error path no longer returns -1")
+
+    if data[FILE_OFFSET:FILE_OFFSET + len(EXPECTED)] != EXPECTED:
         raise SystemExit(
-            "Hook callsite bytes do not match the analyzed 0.439.0 payload: "
-            + data[FILE_OFFSET:FILE_OFFSET + 4].hex()
+            "Native resolver guard bytes do not match the analyzed 0.439.0 payload: "
+            + data[FILE_OFFSET:FILE_OFFSET + len(EXPECTED)].hex()
         )
 
-    # The following caller code must remain intact: cmn w0, #1; b.eq 0x2bff0.
-    if data[FILE_OFFSET + 4:FILE_OFFSET + 12] != bytes.fromhex("1f040031c0000054"):
-        raise SystemExit("Unexpected nativeInit hook-failure handling at callsite")
-
-    data[FILE_OFFSET:FILE_OFFSET + 4] = PATCH
+    data[FILE_OFFSET:FILE_OFFSET + len(PATCH)] = PATCH
     result = bytes(data)
     actual = sha256(result)
     if actual != PATCHED_SHA256:
         raise SystemExit(f"Patched payload hash mismatch: {actual}")
+
     path.write_bytes(result)
-    print("Guarded module=2 hook at offset 0xA3EC; remaining hooks are unchanged.")
+    print("Added low-pointer guard to the shared native hook resolver.")
+    print("Invalid lookup targets now return -1 and are skipped.")
     print("SHA-256:", actual)
 
 
