@@ -113,11 +113,11 @@ jobs:
             export RASIEL_KEY_ALIAS="${RASIEL_KEY_ALIAS:-rasiel-bootstrap}"
             export RASIEL_KEY_PASSWORD="${RASIEL_KEY_PASSWORD:-$RASIEL_KEYSTORE_PASSWORD}"
             gradle --no-daemon --stacktrace :app:assembleRelease
-            APK="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
+            APK="$PWD/app/build/outputs/apk/release/app-release.apk"
             echo "variant=release" >> "$GITHUB_OUTPUT"
           else
             gradle --no-daemon --stacktrace :app:assembleDebug
-            APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+            APK="$PWD/app/build/outputs/apk/debug/app-debug.apk"
             echo "variant=debug" >> "$GITHUB_OUTPUT"
           fi
           if [[ ! -s "$APK" ]]; then
