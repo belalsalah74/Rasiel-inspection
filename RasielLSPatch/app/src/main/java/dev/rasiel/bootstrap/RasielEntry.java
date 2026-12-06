@@ -33,7 +33,7 @@ public final class RasielEntry implements IXposedHookLoadPackage {
             "com.nianticlabs.pokemongo",
             "com.niantic.rasiel"
     };
-    private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap";
+    private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap.v2";
     private static final String GAME_ACTIVITY =
             "com.nianticproject.holoholo.libholoholo.unity.UnityMainActivity";
 
