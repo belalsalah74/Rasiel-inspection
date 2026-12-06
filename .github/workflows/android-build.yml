@@ -92,57 +92,37 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build companion APK
+      - name: Build debug companion APK
         if: steps.payload.outputs.ready == 'true'
-        id: build
         shell: bash
-        env:
-          RASIEL_KEYSTORE_BASE64: ${{ secrets.RASIEL_KEYSTORE_BASE64 }}
-          RASIEL_KEYSTORE_PASSWORD: ${{ secrets.RASIEL_KEYSTORE_PASSWORD }}
-          RASIEL_KEY_ALIAS: ${{ secrets.RASIEL_KEY_ALIAS }}
-          RASIEL_KEY_PASSWORD: ${{ secrets.RASIEL_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          if [[ -n "${RASIEL_KEYSTORE_BASE64:-}" && -n "${RASIEL_KEYSTORE_PASSWORD:-}" ]]; then
-            KEYSTORE="$RUNNER_TEMP/rasiel-bootstrap.p12"
-            printf '%s' "$RASIEL_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            test -s "$KEYSTORE"
-            export RASIEL_KEYSTORE_PATH="$KEYSTORE"
-            export RASIEL_KEYSTORE_PASSWORD
-            export RASIEL_KEY_ALIAS="${RASIEL_KEY_ALIAS:-rasiel-bootstrap}"
-            export RASIEL_KEY_PASSWORD="${RASIEL_KEY_PASSWORD:-$RASIEL_KEYSTORE_PASSWORD}"
-            gradle --no-daemon --stacktrace :app:assembleRelease
-            APK="$PWD/app/build/outputs/apk/release/app-release.apk"
-            echo "variant=release" >> "$GITHUB_OUTPUT"
-          else
-            gradle --no-daemon --stacktrace :app:assembleDebug
-            APK="$PWD/app/build/outputs/apk/debug/app-debug.apk"
-            echo "variant=debug" >> "$GITHUB_OUTPUT"
-          fi
-          if [[ ! -s "$APK" ]]; then
-            echo "::error::APK output missing: $APK"
-            exit 1
-          fi
-          SHA="$(sha256sum "$APK" | awk '{print $1}')"
+          gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify APK output
+        if: steps.payload.outputs.ready == 'true'
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
           echo "path=$APK" >> "$GITHUB_OUTPUT"
-          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
-          echo "Built $APK ($SHA)"
+          echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Upload build artifact
         if: steps.payload.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Rasiel-Bootstrap-v2
-          path: ${{ steps.build.outputs.path }}
+          name: Rasiel-Bootstrap-debug
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
       - name: Build summary
         if: steps.payload.outputs.ready == 'true'
         run: |
           {
             echo '## Rasiel bootstrap build'
-            echo '- Artifact: Rasiel Bootstrap v2'
-            echo '- Variant: ${{ steps.build.outputs.variant }}'
-            echo '- SHA-256: ${{ steps.build.outputs.sha256 }}'
+            echo '- Artifact: app-debug.apk'
+            echo '- SHA-256: ${{ steps.apk.outputs.sha256 }}'
             echo '- Companion module only; not a modified game APK.'
           } >> "$GITHUB_STEP_SUMMARY"
