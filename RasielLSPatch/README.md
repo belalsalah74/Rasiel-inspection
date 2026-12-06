@@ -25,6 +25,23 @@ The build workflow runs `scripts/patch_native_init.py` against the supplied `lib
 
 This intentionally disables **one** unsupported hook; it does not rewrite the native hook resolver globally or claim that the affected game feature is fixed. In particular, GPS must be verified on-device after initialization succeeds. Other native hooks and their code remain unchanged. The bootstrap also makes the copied native library read-only before `System.load()` to avoid Android 15's writable-library warning.
 
+## Android compatibility and upgrade behavior
+
+The current companion package is `dev.rasiel.bootstrap.v2`, version code `2`, version name `1.1.0`, with `minSdk 28` and `targetSdk 35`. It is compatible with Android 9 and newer, including Android 15. The `.v2` application ID is intentionally separate from the earlier `dev.rasiel.bootstrap` package so it can be installed alongside it without requiring its old signing key. In LSPatch, enable the **new v2 module only** and disable the old bootstrap module.
+
+The companion manifest now declares `android.permission.SYSTEM_ALERT_WINDOW`. This declaration alone cannot silently grant Android's special overlay access to the **host game package**. The patched game must also have that permission in its own manifest (LSPatch's Added permissions option). The 2026-12-06 device report already shows `android.permission.SYSTEM_ALERT_WINDOW` in Added perms, and the overlay AppOp became active.
+
+## Stable signing for future updates
+
+Do not commit a signing keystore to this public repository. The release build supports a persistent PKCS12 key through these GitHub Actions repository secrets:
+
+- `RASIEL_KEYSTORE_BASE64`: base64-encoded PKCS12 file
+- `RASIEL_KEYSTORE_PASSWORD`: keystore password
+- `RASIEL_KEY_ALIAS`: key alias (defaults to `rasiel-bootstrap`)
+- `RASIEL_KEY_PASSWORD`: private-key password (defaults to the keystore password)
+
+When the first two secrets are set, the workflow builds and signs the release APK with that same key. Without them, it creates a debug build whose signature is not guaranteed to match a previous build. Keep a secure backup of the PKCS12 file and its passwords; losing the private key prevents future in-place updates of this package.
+
 ## Build
 
 Requirements: Android Studio or Gradle 8.9, Android SDK Platform 35, Build Tools 35.0.0, and internet access for the Xposed API dependency.
