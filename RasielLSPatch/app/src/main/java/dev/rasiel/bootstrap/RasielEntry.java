@@ -33,14 +33,14 @@ public final class RasielEntry implements IXposedHookLoadPackage {
             "com.nianticlabs.pokemongo",
             "com.niantic.rasiel"
     };
-    private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap.v2";
+    private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap.v3";
     private static final String GAME_ACTIVITY =
             "com.nianticproject.holoholo.libholoholo.unity.UnityMainActivity";
 
     private static final String DEX_SHA256 =
             "3341888255e7a9fa312062dfcf78e5c8a35a55cc517f483687281ceb5068fd1d";
     private static final String SO_SHA256 =
-            "f2aa6cd1603a2f2b048b41f432ef8b36699d7eabf9c3689a39244b5834595e53";
+            "359cf1b0d6fcc553c802eeedc06281472e6b030de629fb119e37da8d5298e6ec";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean TASK_QUEUED = new AtomicBoolean(false);
