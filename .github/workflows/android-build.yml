@@ -59,12 +59,23 @@ jobs:
           while read -r hash file; do
             echo "$hash  app/src/main/assets/$file" | sha256sum -c -
           done < PAYLOAD_SHA256.txt
-      - name: Disable device ID and payload-version telemetry
+      - name: Verify runtime DEX hash pin
         if: steps.payload.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          python3 "$PROJECT_DIR/scripts/patch_privacy.py" "$PROJECT_DIR/app/src/main/assets/menu.dex"
+          python3 - "$PROJECT_DIR" <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          expected = {}
+          for line in (root / "PAYLOAD_SHA256.txt").read_text().splitlines():
+              digest, name = line.split()
+              expected[name] = digest
+          source = (root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java").read_text()
+          match = re.search(r'DEX_SHA256\\s*=\\s*"([0-9a-f]{64})"', source)
+          assert match and match.group(1) == expected["menu.dex"], "RasielEntry DEX_SHA256 does not match bundled menu.dex"
+          print("Runtime DEX hash pin matches uploaded menu.dex")
+          PY
       - name: Set up Java
         if: steps.payload.outputs.ready == 'true'
         uses: actions/setup-java@v4
@@ -86,20 +97,20 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug companion APK
+      - name: Build release companion APK
         if: steps.payload.outputs.ready == 'true'
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace :app:assembleDebug
+          gradle --no-daemon --stacktrace :app:assembleRelease
       - name: Verify APK output
         if: steps.payload.outputs.ready == 'true'
         id: apk
         shell: bash
         run: |
           set -euo pipefail
-          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          APK="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           echo "path=$APK" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -107,7 +118,7 @@ jobs:
         if: steps.payload.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Rasiel-Bootstrap-debug
+          name: Rasiel-Bootstrap-release
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 14
@@ -116,7 +127,7 @@ jobs:
         run: |
           {
             echo '## Rasiel bootstrap build'
-            echo '- Artifact: app-debug.apk'
+            echo '- Artifact: app-release.apk'
             echo '- SHA-256: ${{ steps.apk.outputs.sha256 }}'
             echo '- Companion module only; not a modified game APK.'
           } >> "$GITHUB_STEP_SUMMARY"
