@@ -1,4 +1,5 @@
 name: Android module build
+# Build the checked-in uploaded source without modifying the supplied DEX.
 
 on:
   workflow_dispatch:
