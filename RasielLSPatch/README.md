@@ -15,7 +15,14 @@ The bootstrap deliberately calls `MenuHost.O()` after `hostLoad()` and does **no
 
 ## Privacy changes in the bundled DEX
 
-The uploaded `menu.dex` already contains the privacy changes and is pinned by its SHA-256 in both `PAYLOAD_SHA256.txt` and `RasielEntry.java`. The build verifies these hashes and packages the DEX unchanged; do not run `scripts/patch_privacy.py` again on this already-patched file, because doing so changes its hash and breaks the runtime integrity check. The changes disable the periodic heartbeat (`MenuHost.l0`) and catch/hunt webhook (`MenuHost.l5`), and make the identifier and payload-version readers (`MenuHost.r5` and `MenuHost.s5`) return an empty string. This prevents those two telemetry POST paths; it does not disable unrelated Rasiel features or unrelated network services.
+The build runs `scripts/patch_privacy.py` on `menu.dex` before verifying payload hashes. It replaces the Rasiel server telemetry methods with no-ops/empty-string returns:
+
+- `MenuHost.l0()` — periodic heartbeat POST (`/assets/st/s.json`) carrying the SHA-256 Android-ID-derived identifier and `payloadVersion`.
+- `MenuHost.l5(int,String)` — catch/hunt POST (`/assets/st/n.json`) carrying the identifier, species, and local time.
+- `MenuHost.r5()` — Android-ID hash reader, now returns an empty string.
+- `MenuHost.s5()` — payload-version reader, now returns an empty string.
+
+The patch disables these two Rasiel-server POST paths while preserving unrelated Rasiel functionality and the native resolver repair. The build updates the DEX SHA-256 pins in `RasielEntry.java` and `PAYLOAD_SHA256.txt` automatically. This does not disable unrelated Firebase/Google SDK telemetry.
 
 ## Build
 
