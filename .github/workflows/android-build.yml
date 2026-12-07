@@ -72,7 +72,7 @@ jobs:
               digest, name = line.split()
               expected[name] = digest
           source = (root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java").read_text()
-          match = re.search(r'DEX_SHA256\\s*=\\s*"([0-9a-f]{64})"', source)
+          match = re.search(r'DEX_SHA256\s*=\s*"([0-9a-f]{64})"', source)
           assert match and match.group(1) == expected["menu.dex"], "RasielEntry DEX_SHA256 does not match bundled menu.dex"
           print("Runtime DEX hash pin matches uploaded menu.dex")
           PY
