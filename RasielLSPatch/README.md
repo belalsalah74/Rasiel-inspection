@@ -64,3 +64,14 @@ If the original Pokémon GO is already installed, Android will reject an update 
 ## Scope and limits
 
 This is a source/build package, not a compiled patched game APK: this environment does not have Android SDK Build Tools or an LSPatch binary, so an installable APK could not be produced or runtime-tested here. The source and payload integrity are checked; runtime compatibility still needs a device test.
+
+
+## Pokémon GO 0.439.0 native resolver repair
+
+The checked-in `libholomod.so` is the pinned original input. Before a direct local Gradle build, run:
+
+```bash
+python3 scripts/patch_pogo_04390_resolver.py
+```
+
+The script accepts only the known original or already-repaired library hash, replaces the embedded 14-entry IL2CPP CodeGenModule range table, and updates the Java and payload SHA-256 pins. GitHub Actions performs this step automatically before payload verification and release compilation. The accompanying `RESOLVER-REPAIR-04390.md` documents the static analysis and target validation. Runtime testing on a device is still required.

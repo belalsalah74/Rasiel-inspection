@@ -51,6 +51,12 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Build skipped: upload menu.dex and libholomod.so into $PROJECT_DIR/app/src/main/assets/ to enable the build."
           fi
+      - name: Repair Pokémon GO 0.439.0 native resolver table
+        if: steps.payload.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$PROJECT_DIR/scripts/patch_pogo_04390_resolver.py"
       - name: Verify native payload integrity
         if: steps.payload.outputs.ready == 'true'
         shell: bash
@@ -76,6 +82,23 @@ jobs:
           match = re.search(r'DEX_SHA256\s*=\s*"([0-9a-f]{64})"', source)
           assert match and match.group(1) == expected["menu.dex"], "RasielEntry DEX_SHA256 does not match bundled menu.dex"
           print("Runtime DEX hash pin matches uploaded menu.dex")
+          PY
+      - name: Verify runtime native-library hash pin
+        if: steps.payload.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$PROJECT_DIR" <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          expected = {}
+          for line in (root / "PAYLOAD_SHA256.txt").read_text().splitlines():
+              digest, name = line.split()
+              expected[name] = digest
+          source = (root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java").read_text()
+          match = re.search(r'SO_SHA256\s*=\s*"([0-9a-f]{64})"', source)
+          assert match and match.group(1) == expected["libholomod.so"], "RasielEntry SO_SHA256 does not match repaired libholomod.so"
+          print("Runtime native-library hash pin matches repaired libholomod.so")
           PY
       - name: Set up Java
         if: steps.payload.outputs.ready == 'true'
