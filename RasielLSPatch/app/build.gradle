@@ -21,6 +21,7 @@ android {
 
     buildTypes {
         release {
+            // Use the built-in CI debug key so this release APK can be installed.
             signingConfig signingConfigs.debug
             minifyEnabled false
         }
