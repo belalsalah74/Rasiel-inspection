@@ -65,7 +65,7 @@ jobs:
           digest = sys.argv[2]
           java = root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java"
           source = java.read_text()
-          source, count = re.subn(r'(DEX_SHA256\\s*=\\s*")[0-9a-f]{64}(")', rf'\\g<1>{digest}\\g<2>', source)
+          source, count = re.subn(r'(DEX_SHA256\s*=\s*")[0-9a-f]{64}(")', rf'\g<1>{digest}\g<2>', source)
           assert count == 1, f"Expected one DEX_SHA256 pin, found {count}"
           java.write_text(source)
           manifest = root / "PAYLOAD_SHA256.txt"
@@ -80,7 +80,7 @@ jobs:
               else:
                   updated.append(line)
           assert found == 1, f"Expected one menu.dex hash entry, found {found}"
-          manifest.write_text("\\n".join(updated) + "\\n")
+          manifest.write_text("\n".join(updated) + "\n")
           print(f"Updated DEX SHA-256 pins: {digest}")
           PY
       - name: Repair Pokémon GO 0.439.0 native resolver table
