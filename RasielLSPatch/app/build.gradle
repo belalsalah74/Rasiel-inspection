@@ -9,9 +9,9 @@ android {
     defaultConfig {
         applicationId 'dev.rasiel.bootstrap'
         minSdk 28
-        targetSdk 28
-        versionCode 1
-        versionName '1.0.0'
+        targetSdk 35
+        versionCode 2026111602
+        versionName '0.439.0'
     }
 
     compileOptions {

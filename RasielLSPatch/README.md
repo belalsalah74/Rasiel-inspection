@@ -15,7 +15,7 @@ The bootstrap deliberately calls `MenuHost.O()` after `hostLoad()` and does **no
 
 ## Privacy changes in the bundled DEX
 
-The build workflow runs `scripts/patch_privacy.py` before verifying the payload hash and compiling the companion APK. It disables the periodic heartbeat (`MenuHost.l0`) and catch/hunt webhook (`MenuHost.l5`) that carried the stable Android-ID-derived hash. It also changes the identifier and payload-version readers (`MenuHost.r5` and `MenuHost.s5`) to return an empty string as a defensive guard. This stops those two telemetry POST paths; it does not disable unrelated Rasiel features or unrelated network services. The `v` field previously described as an app version is actually `payloadVersion` from `files/p/manifest.json`.
+The build workflow first verifies the original bundled payload against `PAYLOAD_SHA256.txt`, then runs `scripts/patch_privacy.py` before compiling the companion APK. The bootstrap verifies the resulting patched DEX against its pinned SHA-256 at runtime. It disables the periodic heartbeat (`MenuHost.l0`) and catch/hunt webhook (`MenuHost.l5`) that carried the stable Android-ID-derived hash. It also changes the identifier and payload-version readers (`MenuHost.r5` and `MenuHost.s5`) to return an empty string as a defensive guard. This stops those two telemetry POST paths; it does not disable unrelated Rasiel features or unrelated network services. The `v` field previously described as an app version is actually `payloadVersion` from `files/p/manifest.json`.
 
 ## Build
 
