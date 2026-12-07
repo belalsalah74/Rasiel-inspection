@@ -1,5 +1,5 @@
 name: Android module build
-# Build the checked-in uploaded source without modifying the supplied DEX.
+# Build the uploaded source after disabling Rasiel-server device-ID/version telemetry.
 
 on:
   workflow_dispatch:
@@ -51,6 +51,38 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Build skipped: upload menu.dex and libholomod.so into $PROJECT_DIR/app/src/main/assets/ to enable the build."
           fi
+      - name: Disable Rasiel-server device-ID and version telemetry
+        if: steps.payload.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEX="$PROJECT_DIR/app/src/main/assets/menu.dex"
+          python3 "$PROJECT_DIR/scripts/patch_privacy.py" "$DEX"
+          DEX_SHA="$(sha256sum "$DEX" | cut -d' ' -f1)"
+          python3 - "$PROJECT_DIR" "$DEX_SHA" <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          digest = sys.argv[2]
+          java = root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java"
+          source = java.read_text()
+          source, count = re.subn(r'(DEX_SHA256\\s*=\\s*")[0-9a-f]{64}(")', rf'\\g<1>{digest}\\g<2>', source)
+          assert count == 1, f"Expected one DEX_SHA256 pin, found {count}"
+          java.write_text(source)
+          manifest = root / "PAYLOAD_SHA256.txt"
+          lines = manifest.read_text().splitlines()
+          found = 0
+          updated = []
+          for line in lines:
+              fields = line.split()
+              if len(fields) == 2 and fields[1] == "menu.dex":
+                  updated.append(f"{digest}  menu.dex")
+                  found += 1
+              else:
+                  updated.append(line)
+          assert found == 1, f"Expected one menu.dex hash entry, found {found}"
+          manifest.write_text("\\n".join(updated) + "\\n")
+          print(f"Updated DEX SHA-256 pins: {digest}")
+          PY
       - name: Repair Pokémon GO 0.439.0 native resolver table
         if: steps.payload.outputs.ready == 'true'
         shell: bash
