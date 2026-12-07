@@ -29,6 +29,8 @@ The patch disables these two Rasiel-server POST paths while preserving unrelated
 Requirements: Android Studio or Gradle 8.9, Android SDK Platform 35, Build Tools 35.0.0, and internet access for the Xposed API dependency.
 
 ```bash
+python3 scripts/patch_privacy.py app/src/main/assets/menu.dex
+python3 scripts/patch_pogo_04390_resolver.py
 gradle wrapper --gradle-version 8.9
 gradle :app:assembleRelease
 ```
