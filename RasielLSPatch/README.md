@@ -15,7 +15,7 @@ The bootstrap deliberately calls `MenuHost.O()` after `hostLoad()` and does **no
 
 ## Privacy changes in the bundled DEX
 
-The build workflow first verifies the original bundled payload against `PAYLOAD_SHA256.txt`, then runs `scripts/patch_privacy.py` before compiling the companion APK. The bootstrap verifies the resulting patched DEX against its pinned SHA-256 at runtime. It disables the periodic heartbeat (`MenuHost.l0`) and catch/hunt webhook (`MenuHost.l5`) that carried the stable Android-ID-derived hash. It also changes the identifier and payload-version readers (`MenuHost.r5` and `MenuHost.s5`) to return an empty string as a defensive guard. This stops those two telemetry POST paths; it does not disable unrelated Rasiel features or unrelated network services. The `v` field previously described as an app version is actually `payloadVersion` from `files/p/manifest.json`.
+The uploaded `menu.dex` already contains the privacy changes and is pinned by its SHA-256 in both `PAYLOAD_SHA256.txt` and `RasielEntry.java`. The build verifies these hashes and packages the DEX unchanged; do not run `scripts/patch_privacy.py` again on this already-patched file, because doing so changes its hash and breaks the runtime integrity check. The changes disable the periodic heartbeat (`MenuHost.l0`) and catch/hunt webhook (`MenuHost.l5`), and make the identifier and payload-version readers (`MenuHost.r5` and `MenuHost.s5`) return an empty string. This prevents those two telemetry POST paths; it does not disable unrelated Rasiel features or unrelated network services.
 
 ## Build
 
