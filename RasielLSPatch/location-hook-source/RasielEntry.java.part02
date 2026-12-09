@@ -141,3 +141,4 @@
                                     if (!activity.isFinishing() && !activity.isDestroyed()
                                             && nativeLoadSucceeded && !overlayInitSucceeded) {
                                         initializeOverlay(activity);
+  

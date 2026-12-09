@@ -30,15 +30,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Install and fingerprint the 0.441.0 RasielEntry source
+      - name: Install and verify the exact 0.441.0 RasielEntry source
         shell: bash
         run: |
           set -euo pipefail
           cat RasielLSPatch/location-hook-source/RasielEntry.java.part* \
             > RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java
-          sha256sum RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java
-          grep -F 'NianticLocationManager.notifyLocationUpdate hook' \
-            RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java
+          test "$(sha256sum RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java | cut -d' ' -f1)" = \
+            '212422d1bae5c3461e8bade50c263e5cd2f59f8b67403ca739b143e2974b7ffa'
       - name: Compile Android module
         run: gradle --no-daemon --stacktrace -p RasielLSPatch :app:assembleRelease
       - name: Extract and verify compiled bootstrap DEX
