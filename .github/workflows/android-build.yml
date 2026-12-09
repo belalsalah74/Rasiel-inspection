@@ -51,6 +51,25 @@ jobs:
           strings RasielEntry-0.441.0-location-hook.dex | grep -F 'NianticLocationManager'
           strings RasielEntry-0.441.0-location-hook.dex | grep -F 'notifyLocationUpdate'
           strings RasielEntry-0.441.0-location-hook.dex | grep -F 'Niantic fused provider registered'
+      - name: Verify companion APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=RasielLSPatch/app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT="$SDK_ROOT/build-tools/35.0.0/aapt"
+          APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='dev.rasiel.bootstrap'"
+          "$APKSIGNER" verify --verbose "$APK"
+          echo "Companion APK SHA-256: $(sha256sum "$APK" | cut -d' ' -f1)"
+      - name: Upload companion APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rasiel-0.441.0-location-hook-bootstrap-apk
+          path: RasielLSPatch/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: Rasiel-0.441.0-location-hook-classes
