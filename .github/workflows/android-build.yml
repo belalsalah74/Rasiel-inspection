@@ -38,6 +38,41 @@ jobs:
             > RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java
           test "$(sha256sum RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java | cut -d' ' -f1)" = \
             '212422d1bae5c3461e8bade50c263e5cd2f59f8b67403ca739b143e2974b7ffa'
+      - name: Verify exact 0.441.0 runtime payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, pathlib, re, sys
+          root = pathlib.Path("RasielLSPatch")
+          source = (root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java").read_text()
+          manifest = {}
+          for line in (root / "PAYLOAD_SHA256.txt").read_text().splitlines():
+              fields = line.split()
+              if len(fields) == 2:
+                  manifest[fields[1]] = fields[0]
+          for asset, constant in (("menu.dex", "DEX_SHA256"), ("libholomod.so", "SO_SHA256")):
+              match = re.search(rf'{constant}\\s*=\\s*"([0-9a-f]{{64}})"', source)
+              if not match:
+                  sys.exit(f"::error::Missing {constant} in RasielEntry.java")
+              expected = match.group(1)
+              path = root / "app/src/main/assets" / asset
+              if not path.is_file():
+                  sys.exit(f"::error::Missing runtime payload: {path}")
+              actual = hashlib.sha256(path.read_bytes()).hexdigest()
+              if actual != expected:
+                  sys.exit(
+                      f"::error::{asset} payload mismatch: RasielEntry expects {expected}, "
+                      f"but committed asset is {actual}. Supply the matching Pokémon GO 0.441.0 payload; "
+                      "do not change the hash pin to silence this check."
+                  )
+              if manifest.get(asset) != expected:
+                  sys.exit(
+                      f"::error::PAYLOAD_SHA256.txt entry for {asset} is {manifest.get(asset)!r}, "
+                      f"but RasielEntry expects {expected}."
+                  )
+              print(f"Verified {asset}: {actual}")
+          PY
       - name: Compile Android module
         run: gradle --no-daemon --stacktrace -p RasielLSPatch :app:assembleRelease
       - name: Extract and verify compiled bootstrap DEX
