@@ -1,0 +1,56 @@
+name: Compile Rasiel 0.441.0 location hook
+
+on:
+  push:
+    branches: [feature/0441-location-hook]
+    paths:
+      - 'RasielLSPatch/location-hook-source/**'
+      - '.github/workflows/location-hook-compile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android platform
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install the exact 0.441.0 RasielEntry source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat RasielLSPatch/location-hook-source/RasielEntry.java.part* \
+            > RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java
+          test "$(sha256sum RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java | cut -d' ' -f1)" = \
+            '212422d1bae5c3461e8bade50c263e5cd2f59f8b67403ca739b143e2974b7ffa'
+      - name: Compile Android module
+        run: gradle --no-daemon --stacktrace -p RasielLSPatch :app:assembleRelease
+      - name: Extract and verify compiled bootstrap DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=RasielLSPatch/app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          unzip -p "$APK" classes.dex > RasielEntry-0.441.0-location-hook.dex
+          test -s RasielEntry-0.441.0-location-hook.dex
+          strings RasielEntry-0.441.0-location-hook.dex | grep -F 'NianticLocationManager'
+          strings RasielEntry-0.441.0-location-hook.dex | grep -F 'notifyLocationUpdate'
+          strings RasielEntry-0.441.0-location-hook.dex | grep -F 'Niantic fused provider registered'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rasiel-0.441.0-location-hook-classes
+          path: RasielEntry-0.441.0-location-hook.dex
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,92 @@
+dexFile.getAbsolutePath());
+        if ((stat.st_mode & 0222) != 0 || dexFile.canWrite()) {
+            throw new SecurityException("Could not make DEX read-only: " + dexFile);
+        }
+        log("DEX permissions set to read-only before DexClassLoader");
+    }
+
+    private static void copyVerifiedAsset(Context target, String name, File destination,
+                                          String expectedSha256) throws Exception {
+        if (destination.isFile() && expectedSha256.equals(sha256(destination))) {
+            return;
+        }
+        File parent = destination.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IllegalStateException("Cannot create " + parent);
+        }
+
+        InputStream input = openModuleAsset(target, name);
+        if (input == null) {
+            throw new IllegalStateException("Cannot open module asset " + name
+                    + "; install the Rasiel Bootstrap companion APK as well as embedding it");
+        }
+        File temporary = new File(destination.getAbsolutePath() + ".tmp");
+        try (InputStream in = input; FileOutputStream out = new FileOutputStream(temporary)) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                out.write(buffer, 0, count);
+            }
+            out.getFD().sync();
+        }
+        if (!expectedSha256.equals(sha256(temporary))) {
+            temporary.delete();
+            throw new SecurityException("SHA-256 mismatch for " + name);
+        }
+        if (destination.exists() && !destination.delete()) {
+            temporary.delete();
+            throw new IllegalStateException("Cannot replace " + destination);
+        }
+        if (!temporary.renameTo(destination)) {
+            temporary.delete();
+            throw new IllegalStateException("Cannot move payload into place: " + destination);
+        }
+        log("Copied and verified " + name + " (" + destination.length() + " bytes)");
+    }
+
+    private static InputStream openModuleAsset(Context target, String name) {
+        try {
+            Context module = target.createPackageContext(
+                    MODULE_PACKAGE, Context.CONTEXT_IGNORE_SECURITY);
+            return module.getAssets().open(name);
+        } catch (Throwable ignored) {
+        }
+        try {
+            ClassLoader loader = RasielEntry.class.getClassLoader();
+            InputStream stream = loader.getResourceAsStream("assets/" + name);
+            if (stream != null) {
+                return stream;
+            }
+            return loader.getResourceAsStream(name);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, count);
+            }
+        }
+        byte[] bytes = digest.digest();
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) {
+            result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        }
+        return result.toString();
+    }
+
+    private static void log(String message) {
+        Log.i(TAG, message);
+        XposedBridge.log(TAG + ": " + message);
+    }
+
+    private static void log(String message, Throwable error) {
+        Log.e(TAG, message, error);
+        XposedBridge.log(TAG + ": " + message + " - " + Log.getStackTraceString(error));
+    }
+}
