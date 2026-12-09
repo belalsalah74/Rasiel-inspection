@@ -52,7 +52,7 @@ jobs:
               if len(fields) == 2:
                   manifest[fields[1]] = fields[0]
           for asset, constant in (("menu.dex", "DEX_SHA256"), ("libholomod.so", "SO_SHA256")):
-              match = re.search(rf'{constant}\\s*=\\s*"([0-9a-f]{{64}})"', source)
+              match = re.search(rf'{constant}\s*=\s*"([0-9a-f]{{64}})"', source)
               if not match:
                   sys.exit(f"::error::Missing {constant} in RasielEntry.java")
               expected = match.group(1)
