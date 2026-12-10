@@ -1067,7 +1067,7 @@ The reference binary contains four hook installer callsites whose replacement wr
 
 Matching slot 64 to the metadata index yields `w22 = 70,859`; the other three offsets independently resolve to the adjacent methods shown above. Installer callsites are at `0x354cc`, `0x35514`, `0x3555c`, and `0x355a4`. This is a cross-match of the actual installer arguments, wrapper addresses, and target metadata—not a guess based only on strings.
 
-The native marker `spin PoiItemSpinner.Initialize` is referenced at `0x523d0`, but its wrapper address was not found among the direct installer references scanned so far. Its registration path remains unresolved. The exact hook prototypes and the runtime behavior of the four replacements also remain to be validated.
+The native installer includes `PoiItemSpinner.Initialize` directly: slot 63 uses `w22 + 0x73a` = method index 72,709 and wrapper `0x52140`; slot 78 uses `w22 + 0x73b` = method index 72,710 (`PoiItemSpinner.Cleanup`) and wrapper `0x62b00`. The initialization wrapper stores spinner object pointers in a 16-entry table at `0x27c000 + 0x8f0..0x968`, ignoring duplicates and using the first empty slot. The cleanup wrapper scans and clears the matching pointer. The separate `spin PoiItemSpinner.Initialize` string marker at `0x523d0` is not the installer wrapper; it is a distinct logging/trampoline path. Exact runtime prototypes and the scheduler that consumes the tracked objects still need validation.
 
 ## 96. Auto Catch pipeline targets identified; hook-vs-call distinction remains open
 
@@ -1077,6 +1077,8 @@ Confirmed in Java source:
 - The preferences are saved/restored as `autospin` and `autocatch`.
 - `pl0632` calls `MenuHost.a4("Auto Spin")` or `MenuHost.a4("Auto Catch")` before enabling those controls. This is the UI entitlement check, not the native automation implementation.
 - `MenuHost.onCaught(int)`, `onEncounterResult(...)`, and `onEncounteredSpawn(long, int)` are Java callback entrypoints used by the native runtime.
+
+The native installer also has a dedicated catch/encounter hook cluster. Representative statically resolved callsites include slot 1 `EncounterInteractionState.AttemptCapture` (method 38,989; wrapper `0x38304`), slot 2 `EncounterCaptureState.EnterState` (38,844; `0x38700`), slot 20 `PokemonCaptured` (38,978; `0x398f8`), slot 21 `PokemonBrokeOut` (38,977; `0x39948`), slot 22 `HandlePokemonFled` (38,982; `0x399e4`), slot 35 `EncounterState.SetupEncounter` (40,799; `0x3a218`), slot 76 `Pokeball.Launch` (40,215; `0x53958`), and slot 85 `MapPokemon.TryCapture` (71,819; `0x6b938`). Other hooks cover the capture-state machine, berries, Poké Ball drag/end-drag, capture success/flee UI, and capture completion. The complete mapped set is emitted by `tools/inspect_0441_hook_table.py`.
 
 The 0.441.0 metadata resolves the native library's encounter-related lookup names to:
 
