@@ -33,7 +33,7 @@ def section(data, i):
 def cstr(pool, i):
     if i < 0 or i >= len(pool):
         return "?"
-    end = pool.find(b"\\0", i)
+    end = pool.find(b"\0", i)
     return pool[i:(len(pool) if end < 0 else end)].decode("utf-8", "replace")
 
 
@@ -97,37 +97,37 @@ def extract_calls(lib, objdump, methods):
     lines = run([objdump, "-d", "--arch=aarch64", str(lib)]).splitlines()
     out = []
     for i, line in enumerate(lines):
-        if not re.search(r"\\bbl\\s+0x37b74\\b", line):
+        if not re.search(r"\bbl\s+0x37b74\b", line):
             continue
         window = lines[max(0, i - 9):i]
         slot = key = wrapper = None
         w8 = None
         for q in window:
-            m = re.search(r"mov\\s+w0,\\s*#(0x[0-9a-f]+|\\d+)", q)
+            m = re.search(r"mov\s+w0,\s*#(0x[0-9a-f]+|\d+)", q)
             if m:
                 slot = parse_int(m.group(1))
-            m = re.search(r"mov\\s+w1,\\s*#(0x[0-9a-f]+|\\d+)", q)
+            m = re.search(r"mov\s+w1,\s*#(0x[0-9a-f]+|\d+)", q)
             if m:
                 key = parse_int(m.group(1))
-            m = re.search(r"mov\\s+w8,\\s*#(0x[0-9a-f]+|\\d+)", q)
+            m = re.search(r"mov\s+w8,\s*#(0x[0-9a-f]+|\d+)", q)
             if m:
                 w8 = parse_int(m.group(1))
-            m = re.search(r"movk\\s+w8,\\s*#(0x[0-9a-f]+|\\d+),\\s*lsl\\s*#(\\d+)", q)
+            m = re.search(r"movk\s+w8,\s*#(0x[0-9a-f]+|\d+),\s*lsl\s*#(\d+)", q)
             if m and w8 is not None:
                 shift = int(m.group(2))
                 w8 = (w8 & ~(0xffff << shift)) | (parse_int(m.group(1)) << shift)
-            m = re.search(r"add\\s+w1,\\s*w22,\\s*#(0x[0-9a-f]+|\\d+)", q)
+            m = re.search(r"add\s+w1,\s*w22,\s*#(0x[0-9a-f]+|\d+)", q)
             if m:
                 key = W22_MODULE_BASE + parse_int(m.group(1))
-            m = re.search(r"adrp\\s+x2,\\s*(0x[0-9a-f]+)", q)
+            m = re.search(r"adrp\s+x2,\s*(0x[0-9a-f]+)", q)
             if m:
                 wrapper = int(m.group(1), 16) & ~0xfff
-            m = re.search(r"add\\s+x2,\\s*x2,\\s*#(0x[0-9a-f]+|\\d+)", q)
+            m = re.search(r"add\s+x2,\s*x2,\s*#(0x[0-9a-f]+|\d+)", q)
             if m and wrapper is not None:
                 wrapper += parse_int(m.group(1))
         if key is None and w8 is not None:
             for q in window:
-                if re.search(r"mov\\s+w1,\\s*w8", q):
+                if re.search(r"mov\s+w1,\s*w8", q):
                     key = w8
         target = methods[key] if key is not None and 0 <= key < len(methods) else None
         out.append((line.strip(), slot, key, wrapper, target))
