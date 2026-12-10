@@ -1,0 +1,104 @@
+dAndHookMethod(
+                        managerClass,
+                        "addLocationProvider",
+                        providerClass,
+                        new XC_MethodHook() {
+                            @Override
+                            protected void afterHookedMethod(MethodHookParam param) {
+                                try {
+                                    Object provider = param.args[0];
+                                    Object value = XposedHelpers.callMethod(
+                                            provider, "getProviderName");
+                                    String providerName = value == null ? "" : value.toString();
+                                    if ("fused".equalsIgnoreCase(providerName)) {
+                                        pendingLocationManager = param.thisObject;
+                                        log("Niantic fused provider registered; manager captured");
+                                        tryAttachLocationManager(param.thisObject, "fused-provider-added");
+                                    }
+                                } catch (Throwable error) {
+                                    log("Could not capture Niantic location manager", error);
+                                }
+                            }
+                        }
+                );
+                PROVIDER_HOOK_INSTALLED.set(true);
+                log("Installed NianticLocationManager.addLocationProvider hook");
+            }
+
+            // This Java method forwards its Location argument to nativeLocationUpdate().
+            // Replacing the argument here makes the game and native layer receive the
+            // selected coordinates without depending on the Adventure Sync service locator.
+            if (!UPDATE_HOOK_INSTALLED.get()) {
+                XposedHelpers.findAndHookMethod(
+                        managerClass,
+                        "notifyLocationUpdate",
+                        String.class,
+                        Location.class,
+                        serviceStatusClass,
+                        new XC_MethodHook() {
+                            @Override
+                            protected void beforeHookedMethod(MethodHookParam param) {
+                                long callback = LOCATION_CALLBACKS.incrementAndGet();
+                                String provider = param.args[0] == null
+                                        ? "" : param.args[0].toString();
+                                if ("fused".equalsIgnoreCase(provider)) {
+                                    pendingLocationManager = param.thisObject;
+                                    tryAttachLocationManager(param.thisObject, "location-callback");
+                                }
+                                if (callback == 1L || callback % 120L == 0L) {
+                                    log("Niantic location callback received; provider=" + provider
+                                            + "; callback=" + callback);
+                                }
+                                applySpoofedLocation(param, provider);
+                            }
+                        }
+                );
+                UPDATE_HOOK_INSTALLED.set(true);
+                log("Installed NianticLocationManager.notifyLocationUpdate hook");
+            }
+
+            LOCATION_HOOKS_INSTALLED.set(
+                    PROVIDER_HOOK_INSTALLED.get() && UPDATE_HOOK_INSTALLED.get());
+        } catch (Throwable error) {
+            LOCATION_HOOKS_INSTALLED.set(false);
+            log("Failed to install one or more 0.441.0 Niantic location hooks", error);
+        }
+    }
+
+    private static void applySpoofedLocation(XC_MethodHook.MethodHookParam param,
+                                               String provider) {
+        try {
+            Class<?> host = menuHostClass;
+            if (host == null || param.args[1] == null) {
+                return;
+            }
+            boolean enabled = host.getField("spoofEnabled").getBoolean(null);
+            if (!enabled) {
+                return;
+            }
+
+            double latitude = host.getField("spoofLat").getDouble(null);
+            double longitude = host.getField("spoofLng").getDouble(null);
+            if (Double.isNaN(latitude) || Double.isInfinite(latitude)
+                    || Double.isNaN(longitude) || Double.isInfinite(longitude)
+                    || latitude < -90.0d || latitude > 90.0d
+                    || longitude < -180.0d || longitude > 180.0d) {
+                log("Ignored invalid Rasiel spoof coordinates");
+                return;
+            }
+
+            Location original = (Location) param.args[1];
+            Location replacement = new Location(original);
+            replacement.setLatitude(latitude);
+            replacement.setLongitude(longitude);
+            replacement.setAccuracy(5.0f);
+            replacement.setTime(System.currentTimeMillis());
+            replacement.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+            param.args[1] = replacement;
+
+            long count = SPOOFED_LOCATION_CALLBACKS.incrementAndGet();
+            if (count == 1L || count % 120L == 0L) {
+                // Deliberately log state and provider only; do not log either real or spoofed
+                // coordinates to avoid putting location history in logcat.
+                log("Spoof coordinates applied before native handoff; provider=" + provider
+                        + "; replaced=" + count);

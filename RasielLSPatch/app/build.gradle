@@ -10,8 +10,8 @@ android {
         applicationId 'dev.rasiel.bootstrap'
         minSdk 28
         targetSdk 35
-        versionCode 2026111602
-        versionName '0.439.0'
+        versionCode 2026120302
+        versionName '0.441.0'
     }
 
     compileOptions {

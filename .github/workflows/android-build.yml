@@ -1,145 +1,24 @@
-name: Android module build
-# Build the uploaded source after disabling Rasiel-server device-ID/version telemetry.
+name: Compile Rasiel 0.441.0 location hook
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, ci/android-build]
-    paths:
-      - 'RasielLSPatch/**'
-      - 'RasielLSPatch-source.zip'
-      - '.github/workflows/android-build.yml'
+    branches: [main, feature/0441-location-hook]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: android-build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  build-module:
-    name: Build Rasiel bootstrap APK
+  compile:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Prepare source project
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -d RasielLSPatch ]]; then
-            echo 'PROJECT_DIR=RasielLSPatch' >> "$GITHUB_ENV"
-          elif [[ -f RasielLSPatch-source.zip ]]; then
-            mkdir -p .build-source
-            unzip -q RasielLSPatch-source.zip -d .build-source
-            test -d .build-source/RasielLSPatch
-            echo 'PROJECT_DIR=.build-source/RasielLSPatch' >> "$GITHUB_ENV"
-          else
-            echo '::error::Add RasielLSPatch/ or RasielLSPatch-source.zip to the repository.'
-            exit 1
-          fi
-      - name: Check payload availability
-        id: payload
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -s "$PROJECT_DIR/app/src/main/assets/menu.dex" && -s "$PROJECT_DIR/app/src/main/assets/libholomod.so" ]]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Build skipped: upload menu.dex and libholomod.so into $PROJECT_DIR/app/src/main/assets/ to enable the build."
-          fi
-      - name: Disable Rasiel-server device-ID and version telemetry
-        if: steps.payload.outputs.ready == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          DEX="$PROJECT_DIR/app/src/main/assets/menu.dex"
-          python3 "$PROJECT_DIR/scripts/patch_privacy.py" "$DEX"
-          DEX_SHA="$(sha256sum "$DEX" | cut -d' ' -f1)"
-          python3 - "$PROJECT_DIR" "$DEX_SHA" <<'PY'
-          import pathlib, re, sys
-          root = pathlib.Path(sys.argv[1])
-          digest = sys.argv[2]
-          java = root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java"
-          source = java.read_text()
-          source, count = re.subn(r'(DEX_SHA256\s*=\s*")[0-9a-f]{64}(")', rf'\g<1>{digest}\g<2>', source)
-          assert count == 1, f"Expected one DEX_SHA256 pin, found {count}"
-          java.write_text(source)
-          manifest = root / "PAYLOAD_SHA256.txt"
-          lines = manifest.read_text().splitlines()
-          found = 0
-          updated = []
-          for line in lines:
-              fields = line.split()
-              if len(fields) == 2 and fields[1] == "menu.dex":
-                  updated.append(f"{digest}  menu.dex")
-                  found += 1
-              else:
-                  updated.append(line)
-          assert found == 1, f"Expected one menu.dex hash entry, found {found}"
-          manifest.write_text("\n".join(updated) + "\n")
-          print(f"Updated DEX SHA-256 pins: {digest}")
-          PY
-      - name: Repair Pokémon GO 0.439.0 native resolver table
-        if: steps.payload.outputs.ready == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 "$PROJECT_DIR/scripts/patch_pogo_04390_resolver.py"
-      - name: Verify native payload integrity
-        if: steps.payload.outputs.ready == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$PROJECT_DIR"
-          while read -r hash file; do
-            echo "$hash  app/src/main/assets/$file" | sha256sum -c -
-          done < PAYLOAD_SHA256.txt
-      - name: Verify runtime DEX hash pin
-        if: steps.payload.outputs.ready == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$PROJECT_DIR" <<'PY'
-          import pathlib, re, sys
-          root = pathlib.Path(sys.argv[1])
-          expected = {}
-          for line in (root / "PAYLOAD_SHA256.txt").read_text().splitlines():
-              digest, name = line.split()
-              expected[name] = digest
-          source = (root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java").read_text()
-          match = re.search(r'DEX_SHA256\s*=\s*"([0-9a-f]{64})"', source)
-          assert match and match.group(1) == expected["menu.dex"], "RasielEntry DEX_SHA256 does not match bundled menu.dex"
-          print("Runtime DEX hash pin matches uploaded menu.dex")
-          PY
-      - name: Verify runtime native-library hash pin
-        if: steps.payload.outputs.ready == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$PROJECT_DIR" <<'PY'
-          import pathlib, re, sys
-          root = pathlib.Path(sys.argv[1])
-          expected = {}
-          for line in (root / "PAYLOAD_SHA256.txt").read_text().splitlines():
-              digest, name = line.split()
-              expected[name] = digest
-          source = (root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java").read_text()
-          match = re.search(r'SO_SHA256\s*=\s*"([0-9a-f]{64})"', source)
-          assert match and match.group(1) == expected["libholomod.so"], "RasielEntry SO_SHA256 does not match repaired libholomod.so"
-          print("Runtime native-library hash pin matches repaired libholomod.so")
-          PY
-      - name: Set up Java
-        if: steps.payload.outputs.ready == 'true'
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android SDK packages
-        if: steps.payload.outputs.ready == 'true'
+      - name: Install Android platform and build tools
         shell: bash
         run: |
           set -euo pipefail
@@ -148,42 +27,87 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Set up Gradle
-        if: steps.payload.outputs.ready == 'true'
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build release companion APK
-        if: steps.payload.outputs.ready == 'true'
+      - name: Install and verify the exact 0.441.0 RasielEntry source
         shell: bash
         run: |
           set -euo pipefail
-          cd "$PROJECT_DIR"
-          gradle --no-daemon --stacktrace :app:assembleRelease
-      - name: Verify APK output
-        if: steps.payload.outputs.ready == 'true'
-        id: apk
+          cat RasielLSPatch/location-hook-source/RasielEntry.java.part* \
+            > RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java
+          test "$(sha256sum RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java | cut -d' ' -f1)" = \
+            'e75e81ab358ccbe4e989cccf7bcb661faf7f613ed5f4446810d8076a125d7083'
+      - name: Verify exact 0.441.0 runtime payload
         shell: bash
         run: |
           set -euo pipefail
-          APK="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
+          python3 - <<'PY'
+          import hashlib, pathlib, re, sys
+          root = pathlib.Path("RasielLSPatch")
+          source = (root / "app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java").read_text()
+          manifest = {}
+          for line in (root / "PAYLOAD_SHA256.txt").read_text().splitlines():
+              fields = line.split()
+              if len(fields) == 2:
+                  manifest[fields[1]] = fields[0]
+          for asset, constant in (("menu.dex", "DEX_SHA256"), ("libholomod.so", "SO_SHA256")):
+              match = re.search(rf'{constant}\s*=\s*"([0-9a-f]{{64}})"', source)
+              if not match:
+                  sys.exit(f"::error::Missing {constant} in RasielEntry.java")
+              expected = match.group(1)
+              path = root / "app/src/main/assets" / asset
+              if not path.is_file():
+                  sys.exit(f"::error::Missing runtime payload: {path}")
+              actual = hashlib.sha256(path.read_bytes()).hexdigest()
+              if actual != expected:
+                  sys.exit(
+                      f"::error::{asset} payload mismatch: RasielEntry expects {expected}, "
+                      f"but committed asset is {actual}. Supply the matching Pokémon GO 0.441.0 payload; "
+                      "do not change the hash pin to silence this check."
+                  )
+              if manifest.get(asset) != expected:
+                  sys.exit(
+                      f"::error::PAYLOAD_SHA256.txt entry for {asset} is {manifest.get(asset)!r}, "
+                      f"but RasielEntry expects {expected}."
+                  )
+              print(f"Verified {asset}: {actual}")
+          PY
+      - name: Compile Android module
+        run: gradle --no-daemon --stacktrace -p RasielLSPatch :app:assembleRelease
+      - name: Extract and verify compiled bootstrap DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=RasielLSPatch/app/build/outputs/apk/release/app-release.apk
           test -s "$APK"
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
-          echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Upload build artifact
-        if: steps.payload.outputs.ready == 'true'
+          unzip -p "$APK" classes.dex > RasielEntry-0.441.0-location-hook.dex
+          test -s RasielEntry-0.441.0-location-hook.dex
+          strings RasielEntry-0.441.0-location-hook.dex | grep -F 'NianticLocationManager'
+          strings RasielEntry-0.441.0-location-hook.dex | grep -F 'notifyLocationUpdate'
+          strings RasielEntry-0.441.0-location-hook.dex | grep -F 'Niantic fused provider registered'
+      - name: Verify companion APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=RasielLSPatch/app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT="$SDK_ROOT/build-tools/35.0.0/aapt"
+          APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='dev.rasiel.bootstrap'"
+          "$APKSIGNER" verify --verbose "$APK"
+          echo "Companion APK SHA-256: $(sha256sum "$APK" | cut -d' ' -f1)"
+      - name: Upload companion APK
         uses: actions/upload-artifact@v4
         with:
-          name: Rasiel-Bootstrap-release
-          path: ${{ steps.apk.outputs.path }}
+          name: Rasiel-0.441.0-location-hook-bootstrap-apk
+          path: RasielLSPatch/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
-      - name: Build summary
-        if: steps.payload.outputs.ready == 'true'
-        run: |
-          {
-            echo '## Rasiel bootstrap build'
-            echo '- Artifact: app-release.apk'
-            echo '- SHA-256: ${{ steps.apk.outputs.sha256 }}'
-            echo '- Companion module only; not a modified game APK.'
-          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rasiel-0.441.0-location-hook-classes
+          path: RasielEntry-0.441.0-location-hook.dex
+          if-no-files-found: error
+          retention-days: 14

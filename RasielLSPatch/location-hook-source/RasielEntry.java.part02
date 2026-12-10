@@ -1,0 +1,145 @@
+            }
+        } catch (Throwable error) {
+            log("Failed to apply spoof coordinates to Niantic Location", error);
+        }
+    }
+
+    private static synchronized void tryAttachLocationManager(Object manager, String reason) {
+        if (manager == null || manager == attachedLocationManager
+                || !nativeLoadSucceeded || menuHostClass == null
+                || !overlayInitSucceeded) {
+            return;
+        }
+        try {
+            int ready = ((Integer) menuHostClass.getMethod("nativeReady").invoke(null)).intValue();
+            if (ready != 1) {
+                return;
+            }
+            Context context = appContext;
+            if (context == null) {
+                context = currentApplication();
+                if (context != null) {
+                    appContext = context;
+                }
+            }
+            if (context == null) {
+                log("Niantic manager captured but app Context is not available yet");
+                return;
+            }
+
+            Method attach = menuHostClass.getMethod(
+                    "onLocationManager", Object.class, Context.class);
+            attach.invoke(null, manager, context);
+            attachedLocationManager = manager;
+            log("MenuHost.onLocationManager attached to NianticLocationManager (" + reason + ")");
+        } catch (Throwable error) {
+            log("Could not attach MenuHost to NianticLocationManager (" + reason + ")", error);
+        }
+    }
+
+    private static Context currentApplication() {
+        try {
+            Class<?> activityThread = Class.forName("android.app.ActivityThread");
+            Method currentApplication = activityThread.getDeclaredMethod("currentApplication");
+            currentApplication.setAccessible(true);
+            Object result = currentApplication.invoke(null);
+            return result instanceof Context ? (Context) result : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isTargetPackage(String packageName) {
+        if (packageName == null) {
+            return false;
+        }
+        for (String target : TARGET_PACKAGES) {
+            if (target.equals(packageName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTargetProcess(String packageName, String processName) {
+        // Accept the main process and named app subprocesses for either supported package.
+        return processName != null
+                && (processName.equals(packageName)
+                || processName.startsWith(packageName + ":"));
+    }
+
+    private static boolean isGameActivity(Activity activity) {
+        if (activity == null || activity.isFinishing()) {
+            return false;
+        }
+        for (Class<?> type = activity.getClass(); type != null; type = type.getSuperclass()) {
+            String name = type.getName();
+            if (GAME_ACTIVITY.equals(name)
+                    || "com.unity3d.player.UnityPlayerActivity".equals(name)
+                    || "com.unity3d.player.UnityPlayerGameActivity".equals(name)) {
+                return true;
+            }
+        }
+        Intent intent = activity.getIntent();
+        return activity.isTaskRoot()
+                && intent != null
+                && Intent.ACTION_MAIN.equals(intent.getAction());
+    }
+
+    private static final class BootstrapTask implements Runnable {
+        private final Activity activity;
+        private int attempts;
+
+        BootstrapTask(Activity activity) {
+            this.activity = activity;
+        }
+
+        @Override
+        public void run() {
+            try {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    TASK_QUEUED.set(false);
+                    return;
+                }
+
+                if (!nativeLoadSucceeded && !isMapped("libil2cpp.so")) {
+                    retryOrStop("libil2cpp.so has not appeared in /proc/self/maps yet");
+                    return;
+                }
+
+                if (!nativeLoadSucceeded) {
+                    startNativeLoad(activity);
+                    return;
+                }
+
+                if (!overlayInitSucceeded) {
+                    initializeOverlay(activity);
+                }
+
+                TASK_QUEUED.set(false);
+            } catch (Throwable error) {
+                log("Bootstrap failed", error);
+                // Keep the already-loaded DEX/native state. A later Activity resume may retry O().
+                TASK_QUEUED.set(false);
+            }
+        }
+
+        private void startNativeLoad(final Activity activity) {
+            if (!NATIVE_LOAD_STARTED.compareAndSet(false, true)) {
+                return;
+            }
+            log("Starting MenuHost.hostLoad()/nativeInit() on a worker thread");
+            Thread worker = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        loadPayload(activity);
+                        MAIN.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                NATIVE_LOAD_STARTED.set(false);
+                                try {
+                                    if (!activity.isFinishing() && !activity.isDestroyed()
+                                            && nativeLoadSucceeded && !overlayInitSucceeded) {
+                                        initializeOverlay(activity);
+  

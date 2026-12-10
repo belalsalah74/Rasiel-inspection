@@ -1,0 +1,124 @@
+package dev.rasiel.bootstrap;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.location.Location;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.security.MessageDigest;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import dalvik.system.DexClassLoader;
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+public final class RasielEntry implements IXposedHookLoadPackage {
+    private static final String TAG = "RasielBootstrap";
+    private static final String[] TARGET_PACKAGES = {
+            "com.nianticlabs.pokemongo",
+            "com.niantic.rasiel"
+    };
+    private static final String MODULE_PACKAGE = "dev.rasiel.bootstrap";
+    private static final String GAME_ACTIVITY =
+            "com.nianticproject.holoholo.libholoholo.unity.UnityMainActivity";
+    private static final String NIANTIC_LOCATION_MANAGER =
+            "com.nianticlabs.nia.location.NianticLocationManager";
+    private static final String NIANTIC_LOCATION_PROVIDER =
+            "com.nianticlabs.nia.location.NianticLocationProvider";
+    private static final String SERVICE_STATUS =
+            "com.nianticlabs.nia.contextservice.ServiceStatus";
+
+    private static final String DEX_SHA256 =
+            "181693af587e96d402c2853cbd503bfea187a6e3a84e8ea38e69513d048327b9";
+    private static final String SO_SHA256 =
+            "6319560aa422991e9d77ab05830d02018fcc5487cb8c5d7e4694e6eeb37d7445";
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final AtomicBoolean TASK_QUEUED = new AtomicBoolean(false);
+    private static final AtomicBoolean NATIVE_LOAD_STARTED = new AtomicBoolean(false);
+    private static final AtomicBoolean LOCATION_HOOKS_INSTALLED = new AtomicBoolean(false);
+    private static final AtomicBoolean PROVIDER_HOOK_INSTALLED = new AtomicBoolean(false);
+    private static final AtomicBoolean UPDATE_HOOK_INSTALLED = new AtomicBoolean(false);
+    private static final AtomicLong LOCATION_CALLBACKS = new AtomicLong(0L);
+    private static final AtomicLong SPOOFED_LOCATION_CALLBACKS = new AtomicLong(0L);
+    private static volatile Context appContext;
+    private static volatile Object pendingLocationManager;
+    private static volatile Object attachedLocationManager;
+    private static volatile DexClassLoader payloadLoader;
+    private static volatile Class<?> menuHostClass;
+    private static volatile boolean nativeLoadAttempted;
+    private static volatile boolean nativeLoadSucceeded;
+    private static volatile boolean overlayInitSucceeded;
+
+    @Override
+    public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
+        if (!isTargetPackage(lpparam.packageName)
+                || !isTargetProcess(lpparam.packageName, lpparam.processName)) {
+            return;
+        }
+
+        XposedBridge.log(TAG + ": attached to " + lpparam.packageName
+                + " process=" + lpparam.processName);
+
+        installLocationHooks(lpparam.classLoader);
+
+        XposedHelpers.findAndHookMethod(
+                Instrumentation.class,
+                "callActivityOnResume",
+                Activity.class,
+                new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (!LOCATION_HOOKS_INSTALLED.get()) {
+                            installLocationHooks(lpparam.classLoader);
+                        }
+                        Activity activity = (Activity) param.args[0];
+                        if (activity != null) {
+                            appContext = activity.getApplicationContext();
+                        }
+                        if (!isGameActivity(activity) || overlayInitSucceeded) {
+                            return;
+                        }
+                        if (TASK_QUEUED.compareAndSet(false, true)) {
+                            log("Unity activity resumed: " + activity.getClass().getName());
+                            MAIN.postDelayed(new BootstrapTask(activity), 1200L);
+                        }
+                    }
+                }
+        );
+    }
+
+
+    private static synchronized void installLocationHooks(ClassLoader gameLoader) {
+        if (LOCATION_HOOKS_INSTALLED.get()) {
+            return;
+        }
+        try {
+            Class<?> managerClass = XposedHelpers.findClass(
+                    NIANTIC_LOCATION_MANAGER, gameLoader);
+            Class<?> providerClass = XposedHelpers.findClass(
+                    NIANTIC_LOCATION_PROVIDER, gameLoader);
+            Class<?> serviceStatusClass = XposedHelpers.findClass(
+                    SERVICE_STATUS, gameLoader);
+
+            // Capture the real manager only after its fused provider has been inserted.
+            if (!PROVIDER_HOOK_INSTALLED.get()) {
+                XposedHelpers.fin

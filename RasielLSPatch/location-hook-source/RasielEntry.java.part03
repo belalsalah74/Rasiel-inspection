@@ -1,0 +1,133 @@
+                                  }
+                                } catch (Throwable error) {
+                                    log("Overlay initialization failed", error);
+                                } finally {
+                                    TASK_QUEUED.set(false);
+                                }
+                            }
+                        });
+                    } catch (final Throwable error) {
+                        log("Background native load failed", error);
+                        NATIVE_LOAD_STARTED.set(false);
+                        TASK_QUEUED.set(false);
+                    }
+                }
+            }, "Rasiel-NativeInit");
+            worker.setDaemon(true);
+            worker.start();
+        }
+
+        private void retryOrStop(String reason) {
+            attempts++;
+            if (attempts >= 90) {
+                log("Giving up after 90 seconds: " + reason);
+                TASK_QUEUED.set(false);
+                return;
+            }
+            if (attempts == 1 || attempts % 10 == 0) {
+                log(reason + " (attempt " + attempts + "/90)");
+            }
+            MAIN.postDelayed(this, 1000L);
+        }
+    }
+
+    private static synchronized void loadPayload(Activity activity) throws Throwable {
+        if (nativeLoadSucceeded) {
+            return;
+        }
+        if (nativeLoadAttempted) {
+            throw new IllegalStateException("Native load was already attempted and failed; see logcat");
+        }
+
+        Context app = activity.getApplicationContext();
+        File root = new File(app.getCodeCacheDir(), "rasiel-bootstrap");
+        File optimized = new File(root, "odex");
+        if (!root.exists() && !root.mkdirs()) {
+            throw new IllegalStateException("Cannot create payload directory: " + root);
+        }
+        if (!optimized.exists() && !optimized.mkdirs()) {
+            throw new IllegalStateException("Cannot create DEX optimized directory: " + optimized);
+        }
+
+        File dexFile = new File(root, "menu.dex");
+        File nativeFile = new File(root, "libholomod.so");
+        copyVerifiedAsset(app, "menu.dex", dexFile, DEX_SHA256);
+        copyVerifiedAsset(app, "libholomod.so", nativeFile, SO_SHA256);
+
+        // Android 14+ rejects dynamically loaded DEX files that are writable.
+        // Apply this even when the cached DEX already exists from a prior launch.
+        makeDexReadOnly(dexFile);
+
+        if (!android.os.Process.is64Bit()) {
+            throw new IllegalStateException("This payload is ARM64-only; target process is not 64-bit");
+        }
+
+        DexClassLoader loader = new DexClassLoader(
+                dexFile.getAbsolutePath(),
+                optimized.getAbsolutePath(),
+                root.getAbsolutePath(),
+                app.getClassLoader()
+        );
+        Class<?> host = Class.forName("com.holomod.MenuHost", true, loader);
+
+        // O() uses a1() and registers pl0505; seed the current Unity Activity first.
+        Field currentActivity = host.getField("s");
+        currentActivity.set(null, activity);
+
+        Method hostLoad = host.getMethod("hostLoad", String.class);
+        nativeLoadAttempted = true;
+        hostLoad.invoke(null, nativeFile.getAbsolutePath());
+
+        payloadLoader = loader; // retain the DexClassLoader for the lifetime of the process
+        menuHostClass = host;
+        nativeLoadSucceeded = true;
+        log("menu.dex loaded; MenuHost.hostLoad() returned after System.load + nativeInit()");
+    }
+
+    private static synchronized void initializeOverlay(Activity activity) throws Throwable {
+        if (overlayInitSucceeded || menuHostClass == null) {
+            return;
+        }
+        Field currentActivity = menuHostClass.getField("s");
+        currentActivity.set(null, activity);
+
+        // MenuHost.O() is the actual UI/bootstrap entrypoint. It obtains the Application
+        // Context through ActivityThread, sets MenuHost.b and MenuHost.a, builds the overlay,
+        // registers pl0505 ActivityLifecycleCallbacks, and schedules pl2429 nativeReady polling.
+        Method initialize = menuHostClass.getMethod("O");
+        initialize.invoke(null);
+        overlayInitSucceeded = true;
+
+        int ready = 0;
+        try {
+            ready = ((Integer) menuHostClass.getMethod("nativeReady").invoke(null)).intValue();
+        } catch (Throwable ignored) {
+        }
+        log("MenuHost.O() returned; nativeReady()=" + ready
+                + "; overlay permission may still need to be granted by Android");
+        Object manager = pendingLocationManager;
+        if (manager != null) {
+            tryAttachLocationManager(manager, "bootstrap-ready");
+        }
+    }
+
+    private static boolean isMapped(String libraryName) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream("/proc/self/maps")))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.contains(libraryName)) {
+                    return true;
+                }
+            }
+        } catch (Throwable error) {
+            log("Could not inspect /proc/self/maps", error);
+        }
+        return false;
+    }
+
+
+    private static void makeDexReadOnly(File dexFile) throws Exception {
+        // 0444: owner/group/other can read; nobody can write.
+        android.system.Os.chmod(dexFile.getAbsolutePath(), 0444);
+        android.system.StructStat stat = android.system.Os.stat(
