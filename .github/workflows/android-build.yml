@@ -37,7 +37,7 @@ jobs:
           cat RasielLSPatch/location-hook-source/RasielEntry.java.part* \
             > RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java
           test "$(sha256sum RasielLSPatch/app/src/main/java/dev/rasiel/bootstrap/RasielEntry.java | cut -d' ' -f1)" = \
-            '212422d1bae5c3461e8bade50c263e5cd2f59f8b67403ca739b143e2974b7ffa'
+            'e75e81ab358ccbe4e989cccf7bcb661faf7f613ed5f4446810d8076a125d7083'
       - name: Verify exact 0.441.0 runtime payload
         shell: bash
         run: |
