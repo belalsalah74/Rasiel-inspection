@@ -70,3 +70,16 @@ See [MOBILE-SETUP.md](MOBILE-SETUP.md) for Shizuku, LSPatch Manager, module inst
 - Bootstrap diagnostics use the `RasielBootstrap` log tag and are also written to the Xposed/LSPatch log.
 - The confirmed location path is the in-game Niantic location callback. Adventure Sync uses a separate Android service/permission path and is not established by the GPS spoofing test.
 - The repository builds a companion module APK; it does not publish a pre-patched Pokémon GO game APK.
+
+
+## Auto Catch / Auto Spin native-hook work (in progress)
+
+The 0.441.0 reference library has now been cross-checked against the exact Unity 6000.3.22f1 / IL2CPP metadata-v39 build. The first Auto Spin hook cluster resolves to concrete game methods: `BasePoiSpinner.Spin` and three adjacent spinner helper methods. Auto Catch target candidates include the encounter-start, item-use, and catch-result pipeline.
+
+This is static reverse-engineering evidence, not a completed feature implementation. The reference `libholomod.so` is stripped and the supplied source archive contains no native C/C++ source. A separate native implementation still needs verified method signatures, a resolver, a hook backend, and on-device validation.
+
+- [Auto Catch / Auto Spin native-hook investigation](../native-hooks/auto-catch-spin-0.441.0.md)
+- [Metadata-v39 target resolver](../tools/inspect_0441_targets.py)
+- [Reference-library hook inspector](../tools/inspect_auto_hooks.py)
+
+Run the inspectors against the exact 0.441.0 files before using any offsets or method indices. They reject mismatched metadata versions or a different reference-library hash by default.
