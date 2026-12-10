@@ -70,3 +70,17 @@ See [MOBILE-SETUP.md](MOBILE-SETUP.md) for Shizuku, LSPatch Manager, module inst
 - Bootstrap diagnostics use the `RasielBootstrap` log tag and are also written to the Xposed/LSPatch log.
 - The confirmed location path is the in-game Niantic location callback. Adventure Sync uses a separate Android service/permission path and is not established by the GPS spoofing test.
 - The repository builds a companion module APK; it does not publish a pre-patched Pokémon GO game APK.
+
+
+## Auto Catch / Auto Spin native-hook work (in progress)
+
+The 0.441.0 reference library has now been cross-checked against the exact Unity 6000.3.22f1 / IL2CPP metadata-v39 build. The native installer contains 301 hook calls; 206 are statically resolved by the inspection tool. This identifies the Auto Spin spinner/stop lifecycle and the Auto Catch encounter/capture pipeline, including `PoiItemSpinner.Initialize`/`Cleanup`, `BasePoiSpinner.Spin`, `MapPokemon.TryCapture`, `EncounterInteractionState.AttemptCapture`, and the Poké Ball interaction methods.
+
+The Auto Spin dispatch path is now identified: it scans the tracked spinner objects, checks `BasePoiSpinner.get_CanSpin`, then calls `PoiItemSpinner.Spin` (with a base-method fallback) using the stored speed. This is still static reverse-engineering, not a completed replacement. The reference `libholomod.so` is stripped and the supplied source archive contains no native C/C++ source. A separate native implementation still needs verified ARM64 signatures, the toggle/trigger source, a hook backend, the Auto Catch state machine, and on-device validation.
+
+- [Auto Catch / Auto Spin native-hook investigation](../native-hooks/auto-catch-spin-0.441.0.md)
+- [Metadata-v39 target resolver](../tools/inspect_0441_targets.py)
+- [Reference-library hook inspector](../tools/inspect_auto_hooks.py)
+- [Full native hook-table inspector](../tools/inspect_0441_hook_table.py)
+
+Run the inspectors against the exact 0.441.0 files before using any offsets or method indices. They reject mismatched metadata versions or a different reference-library hash by default.
