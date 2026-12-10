@@ -6,7 +6,8 @@
 
     private static synchronized void tryAttachLocationManager(Object manager, String reason) {
         if (manager == null || manager == attachedLocationManager
-                || !nativeLoadSucceeded || menuHostClass == null) {
+                || !nativeLoadSucceeded || menuHostClass == null
+                || !overlayInitSucceeded) {
             return;
         }
         try {
