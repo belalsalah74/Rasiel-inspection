@@ -1,0 +1,14 @@
+Rasiel 0.398 payload archive
+============================
+
+Preserved payload files:
+- menu.dex
+  SHA-256: b5026daa979ec254535cff21d183c0e9f670e968ad4db4ce1322842121d8b69e
+- libholomod.so
+  SHA-256: 1fe6cd2ffbf5445ac3efaf78a5412a7656d268bc255f92521b4a67163aeab302
+
+These are the exact older payload blobs previously committed at:
+- RasielLSPatch/app/src/main/assets/menu.dex
+- RasielLSPatch/app/src/main/assets/libholomod.so
+
+They are archived separately from the active 0.441.0 payload used by the location-hook build.
