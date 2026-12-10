@@ -1037,3 +1037,65 @@ The native routine at `0x225f8` checks a runtime pointer at `0xbc538`.
 - A membership match returns 1, interpreted by Java as catch-stage-now; return 2 is the Java navigate-first path.
 - `nativeHuntReset()` clears the list and associated state.
 - The list producer and the precise IL2CPP object represented by its entries are still unresolved. Do not label the entries definitively as Pokémon objects until that producer or class metadata is recovered.
+
+
+## 95. 0.441.0 Auto Spin hooks resolve to exact IL2CPP methods
+
+**Inputs verified:** the active 0.441.0 `menu.dex` and `libholomod.so` payloads, the decompiled Java source archive, and `global-metadata.dat` extracted from the 0.441.0 ARM64 game split. The metadata is Unity 6000.3.22f1 / IL2CPP metadata v39. The native library SHA-256 is `6319560aa422991e9d77ab05830d02018fcc5487cb8c5d7e4694e6eeb37d7445`.
+
+The v39 section descriptors validate 297,167 method records at 32 bytes each, 47,074 type definitions at 82 bytes each, and 226 image records at 36 bytes each. The method table resolves these spinner methods:
+
+| Method index | Token | Method |
+|---:|---:|---|
+| 72,462 | `0x06011b0f` | `Niantic.Holoholo.Map.BasePoiSpinner.Spin` |
+| 72,709 | `0x06011c06` | `Niantic.Holoholo.Map.PoiItemSpinner.Initialize` |
+| 72,712 | `0x06011c09` | `Niantic.Holoholo.Map.PoiItemSpinner.Spin` |
+| 72,715 | `0x06011c0c` | `Niantic.Holoholo.Map.PoiItemSpinner.coki` |
+| 72,716 | `0x06011c0d` | `Niantic.Holoholo.Map.PoiItemSpinner.cokj` |
+| 72,720 | `0x06011c11` | `.hgd.cojy` |
+
+### Native hook installer cross-match
+
+The reference binary contains four hook installer callsites whose replacement wrappers are at `0x52408`, `0x524e4`, `0x524f0`, and `0x52564`. Their slot-relative method keys are:
+
+| Slot | Key expression | Metadata method index | Replacement VA | Resolved target |
+|---:|---:|---:|---:|---|
+| 64 | `w22 + 0x643` | 72,462 | `0x52408` | `BasePoiSpinner.Spin` |
+| 65 | `w22 + 0x740` | 72,715 | `0x524e4` | `PoiItemSpinner.coki` |
+| 66 | `w22 + 0x741` | 72,716 | `0x524f0` | `PoiItemSpinner.cokj` |
+| 67 | `w22 + 0x745` | 72,720 | `0x52564` | `.hgd.cojy` |
+
+Matching slot 64 to the metadata index yields `w22 = 70,859`; the other three offsets independently resolve to the adjacent methods shown above. Installer callsites are at `0x354cc`, `0x35514`, `0x3555c`, and `0x355a4`. This is a cross-match of the actual installer arguments, wrapper addresses, and target metadata—not a guess based only on strings.
+
+The native marker `spin PoiItemSpinner.Initialize` is referenced at `0x523d0`, but its wrapper address was not found among the direct installer references scanned so far. Its registration path remains unresolved. The exact hook prototypes and the runtime behavior of the four replacements also remain to be validated.
+
+## 96. Auto Catch pipeline targets identified; hook-vs-call distinction remains open
+
+Confirmed in Java source:
+
+- `boxes[5]` is Auto Spin; `checkBoxArr[6]` is Auto Catch.
+- The preferences are saved/restored as `autospin` and `autocatch`.
+- `pl0632` calls `MenuHost.a4("Auto Spin")` or `MenuHost.a4("Auto Catch")` before enabling those controls. This is the UI entitlement check, not the native automation implementation.
+- `MenuHost.onCaught(int)`, `onEncounterResult(...)`, and `onEncounteredSpawn(long, int)` are Java callback entrypoints used by the native runtime.
+
+The 0.441.0 metadata resolves the native library's encounter-related lookup names to:
+
+| Method index | Token | Method |
+|---:|---:|---|
+| 16,770 | `0x06004183` | `IncidentCombatResolveGuiController.StartEncounterButtonClicked` |
+| 241,988 | `0x060000c4` | `IItemBag.UseItemForEncounter` (interface) |
+| 253,556 | `0x060001c0` | `ItemBagImpl.UseItemForEncounter` (implementation) |
+| 243,129 | `0x06000539` | `INpcEncounterService.BeginEncounter` (interface) |
+| 8,184 | `0x06001ff9` | `NpcEncounterService.BeginEncounter` (implementation) |
+| 39,214 | `0x0600992f` | `CapturedPokemonInfo.get_CatchPokemonOutProto` |
+
+The native library contains references to `onEncounterResult`, `onEncounteredSpawn`, `CatchPokemonOutProto`, `UseItemForEncounter`, `BeginEncounter`, and `StartEncounterButtonClicked`. These establish participation in the runtime lookup/interaction pipeline, but do not alone prove which methods are installed as hooks versus invoked directly. Exact signatures and registration sites are still required before writing Auto Catch replacements.
+
+### Reproducibility and implementation boundary
+
+Two inspection scripts were added under `tools/`:
+
+- `inspect_0441_targets.py` parses metadata v39 and resolves method indices/tokens, rejecting unexpected section record widths.
+- `inspect_auto_hooks.py` checks the pinned native-library hash and reports the spinner/catch string references and Auto Spin installer/wrapper references.
+
+A focused investigation note is at `native-hooks/auto-catch-spin-0.441.0.md`. The reference binary is useful for identifying targets and behavior, but the supplied source archive has no native C/C++ source. No replacement native library, feature-only DEX, APK, or device test has been produced. Next work is to reproduce the v39 resolver, verify method prototypes, trace Auto Catch registration sites, then implement a separate source-based ARM64 hook library and test it on-device.
