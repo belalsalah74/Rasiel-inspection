@@ -75,13 +75,13 @@ def main() -> int:
     lines = dis.splitlines()
     xrefs: dict[int, list[str]] = {off: [] for off in STRINGS.values()}
     for i, line in enumerate(lines):
-        m = re.search(r"\\badrp\\s+(x\\d+),\\s*(0x[0-9a-fA-F]+)", line)
+        m = re.search(r"\badrp\s+(x\d+),\s*(0x[0-9a-fA-F]+)", line)
         if not m:
             continue
         reg = m.group(1)
         page = int(m.group(2), 16) & ~0xFFF
         for j in range(i + 1, min(i + 8, len(lines))):
-            a = re.search(r"\\badd\\s+(x\\d+),\\s*" + re.escape(reg) + r",\\s*#(0x[0-9a-fA-F]+|\\d+)", lines[j])
+            a = re.search(r"\badd\s+(x\d+),\s*" + re.escape(reg) + r",\s*#(0x[0-9a-fA-F]+|\d+)", lines[j])
             if a:
                 addr = page + int(a.group(2), 0)
                 if addr in xrefs:
@@ -95,13 +95,13 @@ def main() -> int:
         print(f"WRAPPER {address:#x}: {description}")
         refs = []
         for i, line in enumerate(lines):
-            m = re.search(r"\\badrp\\s+(x\\d+),\\s*(0x[0-9a-fA-F]+)", line)
+            m = re.search(r"\badrp\s+(x\d+),\s*(0x[0-9a-fA-F]+)", line)
             if not m:
                 continue
             reg = m.group(1)
             page = int(m.group(2), 16) & ~0xFFF
             for j in range(i + 1, min(i + 8, len(lines))):
-                a = re.search(r"\\badd\\s+(x\\d+),\\s*" + re.escape(reg) + r",\\s*#(0x[0-9a-fA-F]+|\\d+)", lines[j])
+                a = re.search(r"\badd\s+(x\d+),\s*" + re.escape(reg) + r",\s*#(0x[0-9a-fA-F]+|\d+)", lines[j])
                 if a:
                     if page + int(a.group(2), 0) == address:
                         refs.append(f"{line.strip()} | {lines[j].strip()}")
