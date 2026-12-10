@@ -51,7 +51,13 @@ The hook installer uses wrapper pointers in `.text` and method keys relative to 
 
 Installer callsites are at `0x3548c`, `0x354d4`, `0x3551c`, `0x35564`, `0x355a4`, and `0x358c4`. The initialization replacement at `0x52140` records `this` in a 16-entry native pointer table at `0x27c000 + 0x8f0..0x968`, ignores duplicate object pointers, and uses the first empty slot. The cleanup replacement at `0x62b00` scans the same table and clears the matching pointer. This establishes an object-lifecycle tracker for active `PoiItemSpinner` instances.
 
-The `BasePoiSpinner.Spin` replacement at `0x52408` records the speed argument and spin state, then forwards to the original method pointer. The wrappers at `0x524f0` and `0x52564` also preserve and forward to their original methods. These are instrumentation/state hooks; the actual scheduler that decides when to spin is still being traced.
+The `BasePoiSpinner.Spin` replacement at `0x52408` records the speed argument and spin state, then forwards to the original method pointer. The wrappers at `0x524f0` and `0x52564` also preserve and forward to their original methods.
+
+### Auto Spin scheduler recovered
+
+A separate native routine at `0x5ca68` / `0x5fbd4` scans the 16-entry spinner table. It resolves `BasePoiSpinner.get_CanSpin` (method index 72,455) and checks each tracked object after validating that it is a `PoiItemSpinner`. In the spin path at `0x604c0`–`0x60570`, it removes the selected object from the tracking table, checks the in-progress guard, resolves `PoiItemSpinner.Spin` (method index 72,712), and falls back to `BasePoiSpinner.Spin` (72,462) if the derived method is unavailable. It invokes the selected method on the spinner object with the stored float speed from `0x27c000 + 0x974`, while setting/resetting a re-entry guard at `0x27c000 + 0x970`. The in-progress flag at `0x27c000 + 0x978` prevents overlapping spin calls.
+
+This is the actual Auto Spin dispatch path, not just instrumentation. The exact source of the enable flag and the timing/main-thread trigger still need to be isolated before reproducing the scheduler safely.
 
 The same native hook table also covers the stop lifecycle: `MapPokestop.ProximityWakeUp` (slot 68), `ProximityGoToSleep` (69), `StartInteractiveMode` (83), `CompleteInteractiveMode` (84), `PokestopSpinnerInteractionGuiController.HandleOpen` (86), and `MapPokestop.OnTap` (87). This gives the separate implementation concrete entry points for nearby-stop tracking, spinner lifetime, and interaction state.
 
@@ -86,7 +92,7 @@ The reference binary contains a dedicated encounter/catch hook cluster. These ar
 | 85 | 71,819 | `0x6b938` | `MapPokemon.TryCapture(throwData, arEncounterValues)` |
 | 149 | 40,821 | `0x6f0cc` | `EncounterState.CaptureCompleted(...)` |
 
-Additional hooks cover `MapPokemon.OnEnable`, `OnDisable`, `OnTapped`, capture-camera lifecycle, encounter exit, and metamon reveal/result UI. The full statically resolved set is reproducible with `tools/inspect_0441_hook_table.py`.
+Additional hooks cover `MapPokemon.OnEnable`, `OnDisable`, `OnTapped`, capture-camera lifecycle, encounter exit, and metamon reveal/result UI. The full statically resolved set is reproducible with `tools/inspect_0441_hook_table.py`. The Auto Catch wrapper bodies still need a full signature/argument audit before implementing the catch state machine.
 
 The reference library contains native references to:
 
