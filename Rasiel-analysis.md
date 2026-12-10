@@ -1067,9 +1067,11 @@ The reference binary contains four hook installer callsites whose replacement wr
 
 Matching slot 64 to the metadata index yields `w22 = 70,859`; the other three offsets independently resolve to the adjacent methods shown above. Installer callsites are at `0x354cc`, `0x35514`, `0x3555c`, and `0x355a4`. This is a cross-match of the actual installer arguments, wrapper addresses, and target metadata—not a guess based only on strings.
 
-The native installer includes `PoiItemSpinner.Initialize` directly: slot 63 uses `w22 + 0x73a` = method index 72,709 and wrapper `0x52140`; slot 78 uses `w22 + 0x73b` = method index 72,710 (`PoiItemSpinner.Cleanup`) and wrapper `0x62b00`. The initialization wrapper stores spinner object pointers in a 16-entry table at `0x27c000 + 0x8f0..0x968`, ignoring duplicates and using the first empty slot. The cleanup wrapper scans and clears the matching pointer. The separate `spin PoiItemSpinner.Initialize` string marker at `0x523d0` is not the installer wrapper; it is a distinct logging/trampoline path. Exact runtime prototypes and the scheduler that consumes the tracked objects still need validation.
+The native installer includes `PoiItemSpinner.Initialize` directly: slot 63 uses `w22 + 0x73a` = method index 72,709 and wrapper `0x52140`; slot 78 uses `w22 + 0x73b` = method index 72,710 (`PoiItemSpinner.Cleanup`) and wrapper `0x62b00`. The initialization wrapper stores spinner object pointers in a 16-entry table at `0x27c000 + 0x8f0..0x968`, ignoring duplicates and using the first empty slot. The cleanup wrapper scans and clears the matching pointer. The separate `spin PoiItemSpinner.Initialize` string marker at `0x523d0` is not the installer wrapper; it is a distinct logging/trampoline path.
 
-## 96. Auto Catch pipeline targets identified; hook-vs-call distinction remains open
+The Auto Spin scheduler is now identified in native code at `0x5ca68` / `0x5fbd4`. It scans the 16-entry table, validates each object as `PoiItemSpinner`, and invokes `BasePoiSpinner.get_CanSpin` (method 72,455). In the dispatch path at `0x604c0`–`0x60570`, it removes the selected object from the table, checks the in-progress guard, resolves `PoiItemSpinner.Spin` (72,712), falls back to `BasePoiSpinner.Spin` (72,462), and invokes it with the stored speed at `0x27c000 + 0x974`. The routine sets/resets a re-entry guard at `0x27c000 + 0x970`; `0x27c000 + 0x978` prevents overlapping spin calls. The scheduler behavior is therefore identified; the enable-flag source and safe main-thread trigger remain to be traced.
+
+## 96. Auto Catch hook targets recovered; automation behavior remains to be traced
 
 Confirmed in Java source:
 
