@@ -2,7 +2,7 @@ name: Compile Rasiel 0.441.0 location hook
 
 on:
   push:
-    branches: [feature/0441-location-hook]
+    branches: [main, feature/0441-location-hook]
   workflow_dispatch:
 
 permissions:
