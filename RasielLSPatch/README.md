@@ -74,12 +74,13 @@ See [MOBILE-SETUP.md](MOBILE-SETUP.md) for Shizuku, LSPatch Manager, module inst
 
 ## Auto Catch / Auto Spin native-hook work (in progress)
 
-The 0.441.0 reference library has now been cross-checked against the exact Unity 6000.3.22f1 / IL2CPP metadata-v39 build. The first Auto Spin hook cluster resolves to concrete game methods: `BasePoiSpinner.Spin` and three adjacent spinner helper methods. Auto Catch target candidates include the encounter-start, item-use, and catch-result pipeline.
+The 0.441.0 reference library has now been cross-checked against the exact Unity 6000.3.22f1 / IL2CPP metadata-v39 build. The native installer contains 301 hook calls; 206 are statically resolved by the inspection tool. This identifies the Auto Spin spinner/stop lifecycle and the Auto Catch encounter/capture pipeline, including `PoiItemSpinner.Initialize`/`Cleanup`, `BasePoiSpinner.Spin`, `MapPokemon.TryCapture`, `EncounterInteractionState.AttemptCapture`, and the Poké Ball interaction methods.
 
-This is static reverse-engineering evidence, not a completed feature implementation. The reference `libholomod.so` is stripped and the supplied source archive contains no native C/C++ source. A separate native implementation still needs verified method signatures, a resolver, a hook backend, and on-device validation.
+This is static reverse-engineering evidence, not a completed feature implementation. The reference `libholomod.so` is stripped and the supplied source archive contains no native C/C++ source. A separate native implementation still needs verified ARM64 signatures, a resolver, a hook backend, a safe main-thread state machine, and on-device validation.
 
 - [Auto Catch / Auto Spin native-hook investigation](../native-hooks/auto-catch-spin-0.441.0.md)
 - [Metadata-v39 target resolver](../tools/inspect_0441_targets.py)
 - [Reference-library hook inspector](../tools/inspect_auto_hooks.py)
+- [Full native hook-table inspector](../tools/inspect_0441_hook_table.py)
 
 Run the inspectors against the exact 0.441.0 files before using any offsets or method indices. They reject mismatched metadata versions or a different reference-library hash by default.
