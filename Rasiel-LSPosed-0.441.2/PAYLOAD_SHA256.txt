@@ -1,0 +1,2 @@
+4d74dabd58b4452a821fb664a4f35d20dbb2604f024f95fa2b72400c7d71f502  app/src/main/assets/menu.dex
+a5ad56125336169cf8ba9f2e5f01cf270b71209753fb9ecc894a4a7a609dd224  app/src/main/assets/libholomod.so
