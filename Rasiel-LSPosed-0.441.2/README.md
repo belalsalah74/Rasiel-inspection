@@ -4,7 +4,7 @@ This is a standalone root-LSPosed module APK project based on the existing Rasie
 
 ## Add the two payload files manually
 
-The binary payloads are intentionally not committed in this branch. Add your copies at these exact paths:
+The two payload files are already present in this branch. I fetched both back from GitHub and independently verified their exact byte counts and SHA-256 hashes. If you replace either file, keep the paths and hashes below consistent:
 
 - `app/src/main/assets/menu.dex`
 - `app/src/main/assets/libholomod.so`
@@ -37,7 +37,7 @@ gradle --no-daemon --stacktrace :app:assembleRelease
 
 Output: `app/build/outputs/apk/release/app-release.apk`.
 
-The GitHub Actions workflow at the repository root builds this project and uploads the APK as an artifact. It will fail at payload verification until you add both files at the exact paths above.
+The GitHub Actions workflow at the repository root builds this project and uploads the APK as an artifact. Both payload files are currently present and hash-verified in this branch.
 
 ## Install
 
