@@ -1,0 +1,55 @@
+name: Build Rasiel LSPosed module
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - 'Rasiel-LSPosed-0.441.2/**'
+      - '.github/workflows/rasiel-lsposed-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: Rasiel-LSPosed-0.441.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare entry point and verify payloads
+        run: bash ./prepare.sh
+      - name: Build module APK
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
+      - name: Verify module APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          "$SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='dev.rasiel.bootstrap'"
+          "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          unzip -p "$APK" assets/xposed_init | grep -Fx 'dev.rasiel.bootstrap.RasielEntry'
+          unzip -l "$APK" | grep -F 'assets/menu.dex'
+          unzip -l "$APK" | grep -F 'assets/libholomod.so'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rasiel-LSPosed-0.441.2-candidate
+          path: Rasiel-LSPosed-0.441.2/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
