@@ -26,7 +26,7 @@ A successful build proves packaging and compilation only. It does not prove that
 
 ## Build
 
-Requirements: JDK 17, Gradle 8.9, Android SDK platform 35, Build Tools 35.0.0, Python 3 and curl.
+Requirements: JDK 17, Gradle 8.9, Android SDK platform 35, Build Tools 35.0.0, Python 3 and curl. The Xposed API dependency is resolved from `https://api.xposed.info/`.
 
 From this directory:
 
