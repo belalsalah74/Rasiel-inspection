@@ -44,7 +44,7 @@ jobs:
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           "$SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='dev.rasiel.bootstrap'"
           "$SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          unzip -p "$APK" assets/xposed_init | grep -Fx 'dev.rasiel.bootstrap.RasielEntry'
+          unzip -p "$APK" assets/xposed_init | grep -Fx 'dev.rasiel.bootstrap.RasielDiagnostic'
           unzip -l "$APK" | grep -F 'assets/menu.dex'
           unzip -l "$APK" | grep -F 'assets/libholomod.so'
       - uses: actions/upload-artifact@v4
